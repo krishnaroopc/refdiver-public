@@ -1,0 +1,21 @@
+# refdiver
+.venv/
+__pycache__/
+*.pyc
+*.sqlite
+*.sqlite-*
+*.db
+*.pdf
+cache/
+config.local.*
+desktop.ini
+
+# PyInstaller output (build_desktop.ps1)
+dist/
+build/
+
+# Desktop app files written into its data folder when --data-dir is the repo
+/refdiver.lock
+/refdiver.port
+/logs/
+/webview-profile/

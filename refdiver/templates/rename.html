@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver: rename</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+  .error { background: #f4c7c7; padding: .5rem .8rem; }
+  .note { color: #666; font-size: .9rem; }
+  .skip { color: #8a5a00; }
+  .failed { color: #a00; }
+  fieldset { margin-top: 1rem; }
+  code { background: #f2f2f2; padding: 0 .2rem; }
+</style>
+</head>
+<body>
+<p><a href="/">&larr; library</a></p>
+<h1>Rename files</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<form method="post" action="/rename/preview">
+  <fieldset>
+    <legend>Template (dry run first; nothing changes until you confirm)</legend>
+    {% for name, pat in templates.items() %}
+    <label><input type="radio" name="template" value="{{ name }}" {% if template == name %}checked{% endif %}>
+      {{ name }} <code>{{ pat }}</code></label><br>
+    {% endfor %}
+    <label><input type="radio" name="template" value="custom" {% if template == "custom" %}checked{% endif %}>
+      custom</label>
+    <input type="text" name="pattern" value="{{ pattern }}" size="40" placeholder="{author}_{year}">
+    <p class="note">Placeholders:
+      {% for p, desc in placeholders.items() %}<code>{{ "{" ~ p ~ "}" }}</code> {{ desc }}{% if not loop.last %}; {% endif %}{% endfor %}.
+      Only items with status <em>matched</em> are renamed. Files stay in their folder.</p>
+    <label>Item ids (comma separated, blank = all matched):
+      <input type="text" name="ids" value="{{ ids }}" size="30"></label>
+    <button type="submit">Preview</button>
+  </fieldset>
+</form>
+
+{% if plan %}
+<h2>Preview</h2>
+<p>{{ plan.renames | length }} to rename, {{ plan.skipped | length }} skipped,
+   {{ plan.collisions | length }} with a suffix because the name was taken.</p>
+<table>
+  <thead><tr><th>Current</th><th>New</th><th>Note</th></tr></thead>
+  <tbody>
+  {% for e in plan.entries if e.action != "same" %}
+  <tr class="{{ 'skip' if e.action == 'skip' else '' }}">
+    <td>{{ e.old_rel_path }}</td>
+    <td>{{ e.new_rel_path or "" }}</td>
+    <td>{% if e.case_only %}case only. {% endif %}{{ e.reason }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="3">Nothing to rename.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if plan.renames %}
+<form method="post" action="/rename/apply">
+  <input type="hidden" name="template" value="{{ template }}">
+  <input type="hidden" name="pattern" value="{{ pattern }}">
+  <input type="hidden" name="ids" value="{{ ids }}">
+  <input type="hidden" name="token" value="{{ plan.token }}">
+  <label><input type="checkbox" name="confirm" value="yes"> I checked the preview; rename {{ plan.renames | length }} file(s)</label>
+  <button type="submit">Rename</button>
+</form>
+{% endif %}
+{% endif %}
+
+{% if result %}
+<h2>{{ "Undo" if undo else "Rename" }} result{% if result.batch_id %} (batch {{ result.batch_id }}){% endif %}</h2>
+<ul>
+  {% for msg in result.recovered %}<li>{{ msg }}</li>{% endfor %}
+  {% for old, new in result.done %}<li>{{ old }} &rarr; {{ new }}</li>{% endfor %}
+  {% for old, new, err in result.failed %}<li class="failed">FAILED {{ old }} &rarr; {{ new }}: {{ err }}</li>{% endfor %}
+  {% for path, reason in result.skipped %}<li class="skip">skipped {{ path }}: {{ reason }}</li>{% endfor %}
+</ul>
+<p>{{ result.done | length }} done, {{ result.failed | length }} failed, {{ result.skipped | length }} skipped.</p>
+{% endif %}
+
+<h2>History</h2>
+{% if batches %}
+<table>
+  <thead><tr><th>Batch</th><th>Kind</th><th>When (UTC)</th><th>Done</th><th>Undone</th><th>Failed</th><th></th></tr></thead>
+  <tbody>
+  {% for b in batches %}
+  <tr>
+    <td>{{ b.id }}</td>
+    <td>{{ b.kind }}{% if b.undoes_batch_id %} of {{ b.undoes_batch_id }}{% endif %}{% if b.template %} ({{ b.template }}){% endif %}</td>
+    <td>{{ b.created_at }}</td>
+    <td>{{ b.done or 0 }}</td><td>{{ b.undone or 0 }}</td><td>{{ b.failed or 0 }}</td>
+    <td>{% if b.done %}
+      <form method="post" action="/rename/undo">
+        <input type="hidden" name="batch_id" value="{{ b.id }}">
+        <label><input type="checkbox" name="confirm" value="yes"> confirm</label>
+        <button type="submit">Undo</button>
+      </form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No renames yet.</p>
+{% endif %}
+</body>
+</html>

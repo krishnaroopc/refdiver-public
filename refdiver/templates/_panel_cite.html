@@ -1,0 +1,14 @@
+<div id="panel-cite">
+  <h3>Citation</h3>
+  <select id="cite-style" name="style" aria-label="Citation style"
+          hx-get="/items/{{ item.id }}/citation" hx-trigger="change"
+          hx-target="#panel-cite" hx-swap="outerHTML">
+    {% for s in styles %}<option value="{{ s }}"{% if s == style %} selected{% endif %}>{{ style_labels.get(s) or s | title }}</option>{% endfor %}
+  </select>
+  {% if cite_error %}
+  <p class="panel-error" role="alert">{{ cite_error }}</p>
+  {% else %}
+  <div id="panel-citation" class="copy-text">{{ citation }}</div>
+  <button type="button" class="copy" data-copy-target="panel-citation">Copy citation</button>
+  {% endif %}
+</div>

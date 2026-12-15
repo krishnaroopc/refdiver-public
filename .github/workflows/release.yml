@@ -1,0 +1,227 @@
+name: release
+
+# Builds the packaged desktop app on Windows, Linux and macOS and attaches the three zip files to
+# a DRAFT release. It runs only when a version tag (v*) is pushed: not on a branch push, not on a
+# pull request, not on a schedule and not by hand. The draft stays invisible until the
+# maintainer reviews and publishes it on the Releases page.
+#
+# No signing or notarisation. Windows also gets a per-user setup.exe (Inno Setup). The macOS app is unsigned: the first start needs a
+# confirmation in System Settings > Privacy & Security. The only credential used is the
+# GITHUB_TOKEN that GitHub gives every run; only the last job may write to the repository.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-latest is an Apple-silicon (arm64) runner. Keep it that way: onnxruntime 1.31.0
+          # publishes no macOS x86_64 wheel, so an Intel build could not install the pins and
+          # there is no Intel macOS download.
+          - os: windows-latest
+            label: windows-x64
+            exe: dist/refdiver/refdiver-console.exe
+          - os: ubuntu-latest
+            label: linux-x64
+            exe: dist/refdiver/refdiver-console
+          - os: macos-latest
+            label: macos-arm64
+            exe: dist/refdiver.app/Contents/MacOS/refdiver-console
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Only 3.12: rapidocr-onnxruntime 1.4.4 declares Requires-Python ">=3.6,<3.13".
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      # No --only-binary: proxy_tools is published as a source distribution only.
+      - name: Install requirements
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # The runner has no .venv, so name the Python that setup-python provided.
+        run: ./build_desktop.ps1 -Python (Get-Command python).Source
+
+      - name: Build (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash build_desktop.sh
+
+      # Starts the console build without a window against an empty temporary library, waits for
+      # the address it prints, fetches the start page, then asks it to quit on standard input.
+      - name: Smoke test (starts, answers /, quits)
+        shell: bash
+        env:
+          SMOKE_EXE: ${{ matrix.exe }}
+        run: |
+          python - <<'PY'
+          import os
+          import queue
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import threading
+          import urllib.request
+          from pathlib import Path
+
+          exe = os.path.abspath(os.environ["SMOKE_EXE"])
+          if not os.path.exists(exe):
+              sys.exit(f"missing: {exe}")
+          base = Path(tempfile.mkdtemp(prefix="refdiver-smoke-"))
+          data, tree = base / "data", base / "tree"
+          (tree / "Papers").mkdir(parents=True)
+          data.mkdir()
+          (data / "config.local.toml").write_text(
+              f'onedrive_root = "{tree.as_posix()}"\n'
+              'mailto = "smoke@example.invalid"\n'
+              'watched_folders = ["Papers"]\n',
+              encoding="utf-8",
+          )
+          proc = subprocess.Popen(
+              [exe, "desktop", "--no-window", "--data-dir", str(data)],
+              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+              text=True, encoding="utf-8", errors="replace", cwd=str(data),
+          )
+          lines = queue.Queue()
+          threading.Thread(
+              target=lambda: [lines.put(line) for line in proc.stdout], daemon=True
+          ).start()
+          seen, port = [], None
+          try:
+              while port is None:
+                  try:
+                      line = lines.get(timeout=90)
+                  except queue.Empty:
+                      sys.exit("no 'serving on' line within 90 s:\n" + "".join(seen))
+                  seen.append(line)
+                  print(line, end="")
+                  match = re.search(r"serving on http://127\.0\.0\.1:(\d+)/", line)
+                  if match:
+                      port = int(match.group(1))
+              with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=30) as reply:
+                  if reply.status != 200:
+                      sys.exit(f"GET / returned {reply.status}")
+              print("GET / returned 200")
+              proc.stdin.write("quit\n")
+              proc.stdin.flush()
+              code = proc.wait(timeout=60)
+              if code != 0:
+                  sys.exit(f"exit code {code} after quit")
+              print("quit: exit 0")
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+          PY
+
+      # The full smoke script (21 checks) uses PowerShell and Windows process tools, so it
+      # runs on Windows only.
+      - name: Full smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python scripts/smoke_desktop.py
+
+      # Per-user installer (no administrator rights); needs Inno Setup, installed here with Chocolatey.
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          ./build_installer.ps1
+          Get-ChildItem dist/installer
+
+      - name: Collect the files for the archive
+        shell: bash
+        env:
+          LABEL: ${{ matrix.label }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="refdiver-${TAG}-${LABEL}"
+          mkdir -p "stage/${name}"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cp -R dist/refdiver.app "stage/${name}/"
+          else
+            cp -R dist/refdiver "stage/${name}/"
+          fi
+          cp LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
+          echo "ARCHIVE_NAME=${name}" >> "$GITHUB_ENV"
+
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "stage/$env:ARCHIVE_NAME" -DestinationPath "$env:ARCHIVE_NAME.zip"
+
+      # zip -y keeps symbolic links (the macOS app bundle has some) and file permissions.
+      - name: Zip (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: (cd stage && zip -r -y -q "../${ARCHIVE_NAME}.zip" "${ARCHIVE_NAME}")
+
+      - name: Keep the installer for the release job
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/installer/refdiver-*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the zip for the release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: ${{ env.ARCHIVE_NAME }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  draft-release:
+    name: draft release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download the zip files and the Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          path: zips
+          merge-multiple: true
+
+      # --draft: nothing is visible to users until the maintainer publishes it.
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l zips
+          gh release create "$TAG" zips/*.zip zips/*-setup.exe \
+            --draft \
+            --verify-tag \
+            --title "$TAG" \
+            --notes "Packaged desktop app for Windows, Linux and macOS (Apple silicon). Unzip and start the app inside, or on Windows run the setup.exe (per-user install). The macOS app is unsigned: on first start, confirm it in System Settings > Privacy & Security. Each zip includes LICENSE and THIRD_PARTY_NOTICES.md."

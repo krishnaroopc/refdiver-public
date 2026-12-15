@@ -1,0 +1,50 @@
+name: tests
+
+# Runs the test suite on Windows, Linux and macOS. It only checks code out, installs the
+# pinned requirements from PyPI and runs pytest; there are no secrets, no deployment and no
+# release steps, and the token is read-only.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest is an Apple-silicon (arm64) runner. Keep it that way: onnxruntime 1.31.0
+        # publishes no macOS x86_64 wheel, so an Intel macOS runner could not install the pins.
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Only 3.12: rapidocr-onnxruntime 1.4.4 declares Requires-Python ">=3.6,<3.13", so
+        # pip refuses to install the pinned requirements on Python 3.13. Add 3.13 here once
+        # that pin moves to a release that supports it.
+        python-version: ["3.12"]
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      # No --only-binary: proxy_tools is published as a source distribution only.
+      # requirements-build.txt (packaging tools for the Windows executable) is not needed here.
+      - name: Install requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run the tests
+        run: python -m pytest -p no:cacheprovider

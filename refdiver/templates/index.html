@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<meta name="color-scheme" content="light">
+<script src="/static/htmx.min.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/panel.js" defer></script>
+<script src="/static/table.js" defer></script>
+<script src="/static/zebra.js" defer></script>
+</head>
+<body>
+{#- Library table columns: (key, label, sortable). Keys are the data-col values shared with _row.html and static/table.js. -#}
+{% set columns = [("title", "Title", true), ("authors", "Authors", true), ("year", "Year", true), ("journal", "Journal", true), ("folder", "Folder", true), ("doi", "DOI", false), ("status", "Status", true)] %}
+<h1 class="brand"><img src="/static/icon.png" alt="" width="32" height="32">refdiver</h1>
+<p><a href="/rename">Rename files</a> &middot; <a href="/groups">Manage groups</a> &middot; <a href="/review">Needs review</a> &middot; <a href="/duplicates">Duplicates</a> &middot; <a href="/watched">Watched folders</a> &middot; <a href="/about">About</a></p>
+<div id="toolbar">
+<div class="toolbar-left">
+<select name="group" aria-label="Group filter"
+        hx-get="/items" hx-trigger="change" hx-target="#rows"
+        hx-include="[name=q],[name=sort],[name=desc]" hx-push-url="false">
+  <option value="">All groups</option>
+  {% for g in groups %}<option value="{{ g.id }}"{% if g.id == group %} selected{% endif %}>{{ g.name }} ({{ g.item_count }})</option>{% endfor %}
+</select>
+<details id="col-menu" class="col-menu">
+  <summary>Columns</summary>
+  <div class="col-menu-list">
+    {% for key, label, sortable in columns %}<label><input type="checkbox" data-col-toggle="{{ key }}"{% if key != "status" %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}<button type="button" data-col-reset>Reset columns</button>
+  </div>
+</details>
+<label class="zebra-toggle"><input type="checkbox" id="zebra-toggle"> Alternate row colors</label>
+<input type="hidden" name="sort" value="{{ sort }}">
+<input type="hidden" name="desc" value="{{ 'true' if desc else 'false' }}">
+<form id="bulk" hx-post="/groups/bulk" hx-target="#bulk-msg" hx-swap="innerHTML">
+  <select name="group_id" aria-label="Target group">
+    {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+  </select>
+  <button type="submit" name="action" value="assign">Add selected to group</button>
+  <button type="submit" name="action" value="unassign">Remove selected from group</button>
+  <span id="bulk-msg" role="status"></span>
+</form>
+<button type="button" id="rename-selected-btn" hx-post="/rename/selected/preview"
+        hx-include="[name=ids]:checked" hx-target="#panel" hx-swap="innerHTML"
+        title="Previews the new file names of the ticked rows in the panel; nothing changes until you confirm.">Rename selected</button>
+</div>
+<div class="toolbar-right">
+<input type="search" name="q" value="{{ q }}" placeholder="Search title, authors, abstract, journal, DOI"
+       hx-get="/items" hx-trigger="input changed delay:300ms, search"
+       hx-target="#rows" hx-include="[name=sort],[name=desc],[name=group]" hx-push-url="false">
+</div>
+</div>
+<p id="open-msg" role="status"></p>
+<div id="layout">
+  <div id="table-pane">
+<table id="lib-table" data-hidden="status">
+  <colgroup>
+    <col data-col="select" style="width:3rem">
+    <col data-col="title" style="width:22rem">
+    <col data-col="authors" style="width:14rem">
+    <col data-col="year" style="width:5rem">
+    <col data-col="journal" style="width:12rem">
+    <col data-col="folder" style="width:9rem">
+    <col data-col="doi" style="width:11rem">
+    <col data-col="status" style="width:7rem">
+  </colgroup>
+  <thead>
+    <tr>
+      <th data-col="select" aria-label="Select"></th>
+      {% for key, label, sortable in columns %}
+      {% if sortable %}
+      <th class="sortable" data-col="{{ key }}" data-sort="{{ key }}" tabindex="0" role="columnheader"
+          aria-sort="{{ ('descending' if desc else 'ascending') if sort == key else 'none' }}"
+          hx-get="/items" hx-trigger="click, keydown[key=='Enter']" hx-target="#rows"
+          hx-include="[name=q],[name=group]" hx-push-url="false">{{ label }}<span class="arrow" aria-hidden="true">{% if sort == key %}{{ ' &#9660;'|safe if desc else ' &#9650;'|safe }}{% endif %}</span></th>
+      {% else %}
+      <th data-col="{{ key }}">{{ label }}</th>
+      {% endif %}
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody id="rows" data-panel-url="/items/{id}/panel" data-open-url="/open">
+    {% include "_rows.html" %}
+  </tbody>
+</table>
+  </div>
+  <aside id="panel" aria-label="Details"></aside>
+</div>
+</body>
+</html>

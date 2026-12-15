@@ -1,0 +1,30 @@
+{#- Scan status block. Context: scan (ScanManager.status() dict or none), scan_error / scan_message, retry_folders,
+    oob (swap out of band), oob_list (also refresh the watch list: used when a poll sees the scan end).
+    While running it polls itself every 2 s (hx-trigger); in every other state it carries no trigger, so polling stops. -#}
+<div id="watched-scan" class="scan-block"{% if oob %} hx-swap-oob="true"{% endif %}{% if scan and scan.state == "running" %} hx-get="/watched/scan" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% if scan_error %}<p class="error" role="alert">{{ scan_error }}</p>{% endif %}
+{% if scan_message %}<p class="notice" role="status">{{ scan_message }}</p>{% endif %}
+{% if not scan %}
+  <p class="note">Scanning is not available on this server.</p>
+{% elif scan.state == "running" %}
+  <p><strong>Scanning</strong> <code>{{ scan.folders | join(", ") }}</code> since {{ scan.started }} (UTC).</p>
+  <p>{{ scan.files_processed }} files processed so far.{% if scan.current_file %} Now: <code>{{ scan.current_file }}</code>{% endif %}</p>
+  <p class="note">This page updates by itself every 2 seconds. It is safe to reload or leave: the scan keeps running.</p>
+{% elif scan.state == "done" %}
+  <p><strong>Scan finished</strong> for <code>{{ scan.folders | join(", ") }}</code> at {{ scan.finished }} (UTC).</p>
+  {% if scan.result %}<pre class="scan-summary">{{ scan.result.summary }}</pre>{% endif %}
+{% elif scan.state == "failed" %}
+  <p class="error" role="alert"><strong>Scan failed</strong> for <code>{{ scan.folders | join(", ") }}</code>: {{ scan.error }}</p>
+  <p class="note">The folder stays in the watch list.</p>
+  {% for f in retry_folders %}
+  <form class="inline" method="post" action="/watched/scan"
+        hx-post="/watched/scan" hx-target="#watched-scan" hx-swap="outerHTML">
+    <input type="hidden" name="folder" value="{{ f }}">
+    <button type="submit">Retry scan of {{ f }}</button>
+  </form>
+  {% endfor %}
+{% else %}
+  <p class="note">No scan has run since the server started. Adding a folder starts one.</p>
+{% endif %}
+</div>
+{% if oob_list %}<div id="watched-list" hx-swap-oob="innerHTML">{% include "_watched_list.html" %}</div>{% endif %}

@@ -1,0 +1,145 @@
+/* Shared styles (light theme only). Base size is set once on html; everything else is rem/em. */
+:root { color-scheme: light; }
+html { font-size: 90%; }
+input, button, select, textarea { font: inherit; }
+#toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+#toolbar .toolbar-left { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+#toolbar .toolbar-right { margin-left: auto; }
+.error { background: #f4c7c7; padding: .5rem .8rem; }
+.notice { background: #cdeccd; padding: .5rem .8rem; }
+.note { color: #666; font-size: .9rem; }
+code { background: #f2f2f2; padding: 0 .2rem; }
+body { background: #fff; font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+input[type=search] { width: 24rem; max-width: 100%; padding: .4rem; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable:hover, th.sortable:focus { background: #eef3fb; }
+#layout { display: flex; gap: 1rem; align-items: flex-start; }
+#table-pane { flex: 1 1 auto; min-width: 0; }
+#panel { flex: 0 0 26rem; max-width: 40%; position: sticky; top: .5rem; max-height: calc(100vh - 1rem);
+         overflow-y: auto; border: 1px solid #ccd; border-radius: .4rem; padding: .6rem .9rem; background: #fafbfe; }
+#panel:empty { display: none; }
+@media (max-width: 900px) {
+  #layout { flex-direction: column; align-items: stretch; }
+  #panel { flex: none; max-width: none; position: static; max-height: none; }
+}
+#rows tr[data-item-id] { cursor: pointer; }
+#rows tr[data-item-id]:hover { background: #f4f7fc; }
+#rows tr.selected, #rows tr.selected:hover { background: #dce8fb; }
+/* Optional alternate row colours (toolbar tick box; table.js toggles .zebra on the table). Subtle grey/white. */
+#lib-table.zebra #rows tr:nth-child(even) { background: #f3f4f6; }
+#lib-table.zebra #rows tr[data-item-id]:hover { background: #e9ecf1; }
+#lib-table.zebra #rows tr.selected, #lib-table.zebra #rows tr.selected:hover { background: #dce8fb; }
+.zebra-toggle { cursor: pointer; white-space: nowrap; user-select: none; }
+h1.brand { display: flex; align-items: center; gap: .5rem; }
+h1.brand img { height: 1.4em; width: 1.4em; }
+#open-msg { margin-left: .5rem; }
+.panel-head { display: flex; justify-content: space-between; gap: .5rem; align-items: flex-start; }
+.panel-head h2 { font-size: 1.1rem; margin: 0 0 .5rem; overflow-wrap: anywhere; }
+#panel-close { font-size: 1.3rem; line-height: 1; border: 0; background: none; cursor: pointer; color: #333; }
+#panel h3 { font-size: .95rem; margin: .9rem 0 .3rem; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .7rem; margin: 0; }
+.meta dt { color: #555; }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
+#panel ul { margin: 0; padding-left: 1.1rem; }
+#panel .path { overflow-wrap: anywhere; }
+form.inline { display: inline; }
+.copy-text { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid #ddd;
+             border-radius: .3rem; padding: .4rem; margin: .4rem 0; font-size: .85rem; }
+pre.copy-text { font-family: ui-monospace, Consolas, monospace; }
+.panel-error { color: #8a1c1c; }
+.panel-slot:empty { display: none; }
+#rename-selected .rename-table { font-size: .85rem; margin-top: .3rem; }
+#rename-selected .rename-table td, #rename-selected .rename-table th { overflow-wrap: anywhere; padding: .2rem .3rem; }
+#rename-selected .skip { color: #8a5a00; }
+#rename-selected .failed { color: #a00; }
+#rename-selected fieldset { margin: .5rem 0; }
+.badge { padding: .1rem .5rem; border-radius: 1rem; font-size: .8rem; background: #eee; }
+.badge-matched { background: #cdeccd; }
+.badge-needs_review { background: #fde6b0; }
+.badge-duplicate { background: #f4c7c7; }
+.badge-new { background: #cfe0f7; }
+
+/* Wheel scrolling over the panel never scrolls the page or the table. */
+#panel, #panel .abstract, #panel pre, #panel .copy-text { overscroll-behavior: contain; }
+#panel-bibtex-details > summary { cursor: pointer; font-weight: 600; font-size: .95rem; margin: .9rem 0 .3rem; }
+
+/* Inline editing in the panel. Controls look like plain text until hovered or focused. */
+.panel-head h2 { flex: 1 1 auto; min-width: 0; }
+.panel-head-btns { display: flex; flex: 0 0 auto; gap: .3rem; align-items: center; }
+.panel-head-btns button[data-edit-save], .panel-head-btns button[data-edit-cancel] { padding: .2rem .6rem; cursor: pointer; }
+.panel-head-btns button:disabled { opacity: .5; cursor: default; }
+.meta .ef { width: 100%; box-sizing: border-box; margin: 0; padding: .05rem .25rem; color: inherit; font: inherit;
+            background: transparent; border: 1px solid transparent; border-radius: .25rem; resize: none; }
+.meta textarea.ef { display: block; overflow-y: auto; overscroll-behavior: contain; }
+.meta .ef:hover { border-color: #c4c9d8; background: #fff; }
+.meta .ef:focus { border-color: #5b7fc7; background: #fff; outline: none; box-shadow: 0 0 0 1px #5b7fc7; resize: vertical; }
+.meta .abstract { max-height: none; overflow: visible; }
+.meta .doi-line { display: flex; align-items: baseline; gap: .4rem; }
+.meta .doi-line .ef { flex: 1 1 auto; width: auto; min-width: 0; }
+.meta .doi-open { flex: 0 0 auto; font-size: .85rem; }
+
+/* ===== Column controls (behaviour in static/table.js) ===== */
+/* Wide tables scroll inside the pane instead of squashing the page. Fixed layout: widths come from the <col>s. */
+#table-pane { overflow-x: auto; position: relative; }
+#lib-table { table-layout: fixed; width: 100%; }
+#lib-table th, #lib-table td { white-space: normal; overflow-wrap: anywhere; }
+#lib-table th { position: relative; user-select: none; }
+th.sortable { white-space: normal; }
+/* Hidden columns: table[data-hidden] holds the space-separated keys (set by table.js); applies to th, td and col. */
+#lib-table[data-hidden~="title"] [data-col="title"],
+#lib-table[data-hidden~="authors"] [data-col="authors"],
+#lib-table[data-hidden~="year"] [data-col="year"],
+#lib-table[data-hidden~="journal"] [data-col="journal"],
+#lib-table[data-hidden~="folder"] [data-col="folder"],
+#lib-table[data-hidden~="doi"] [data-col="doi"],
+#lib-table[data-hidden~="status"] [data-col="status"] { display: none; }
+.col-resizer { position: absolute; top: 0; right: 0; bottom: 0; width: .5rem; cursor: col-resize; }
+.col-resizer:hover { background: #b9cdee; }
+#lib-table th.col-drag-src { opacity: .5; }
+#col-drop-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #2b6cb0; pointer-events: none;
+                 display: none; z-index: 5; }
+body.col-dragging, body.col-dragging * { cursor: grabbing !important; user-select: none !important; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+.col-menu { position: relative; display: inline-block; }
+.col-menu > summary { cursor: pointer; padding: .3rem .6rem; border: 1px solid #aab; border-radius: .3rem;
+                      background: #f4f6fa; list-style: none; user-select: none; }
+.col-menu > summary::-webkit-details-marker { display: none; }
+.col-menu > summary::after { content: " \25BE"; }
+.col-menu[open] > summary { background: #e3eaf6; }
+.col-menu-list { position: absolute; z-index: 20; top: 100%; left: 0; margin-top: .2rem; min-width: 11rem;
+                 background: #fff; color: #1b1b1b; border: 1px solid #aab; border-radius: .3rem;
+                 padding: .4rem .6rem; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
+.col-menu-list label { display: block; padding: .15rem 0; cursor: pointer; white-space: nowrap; }
+.col-menu-list button { margin-top: .4rem; width: 100%; }
+
+/* ===== File and folder names in the panel are buttons that look like links ===== */
+button.linklike { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: #1a56b0; cursor: pointer;
+                  text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
+button.linklike:hover { color: #0b3a82; }
+button.linklike:focus-visible { outline: 2px solid #5b7fc7; outline-offset: 1px; border-radius: .15rem; }
+
+/* ===== Font size strip (in flow, right-aligned, light theme only; A- / A (reset) / A+) ===== */
+#fontsize-strip { display: flex; justify-content: flex-end; align-items: center; gap: .3rem; margin: 0 0 .5rem;
+                  color-scheme: light; background: #fff; color: #1b1b1b; }
+#fontsize-strip button { font: inherit; padding: .1rem .5rem; background: #f4f6fa; color: #1b1b1b;
+                         border: 1px solid #aab; border-radius: .3rem; cursor: pointer; }
+#fontsize-strip button:hover { background: #e3eaf6; }
+#fontsize-strip button:focus-visible { outline: 2px solid #5b7fc7; outline-offset: 1px; }
+#toolbar #fontsize-strip { margin: 0; }  /* sits right of the search box; .toolbar-right's auto margin pushes both right */
+
+/* ===== Watched folders page (light theme only) ===== */
+.watched-table { width: auto; min-width: 30rem; }
+.watched-table td:nth-child(2), .watched-table td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.watched-add input[type=text] { max-width: 100%; }
+.browse { margin: .5rem 0; }
+.browse-list { margin: .3rem 0; padding-left: 1.2rem; }
+.browse-list li { margin: .15rem 0; }
+.preview-box { border: 1px solid #ccd; border-radius: .4rem; background: #fafbfe; padding: .6rem .9rem; margin-top: .8rem; }
+.preview-box h3 { margin: 0 0 .4rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.preview-box .samples { max-height: 12rem; overflow-y: auto; }
+.error.warn { border-left: .3rem solid #a00; font-weight: 600; }
+.scan-block { border: 1px solid #ddd; border-radius: .4rem; padding: .4rem .9rem; background: #fff; }
+.scan-block code { overflow-wrap: anywhere; }
+pre.scan-summary { white-space: pre-wrap; overflow-wrap: anywhere; background: #f7f7f7; padding: .4rem .6rem; }

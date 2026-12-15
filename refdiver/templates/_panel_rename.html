@@ -1,0 +1,87 @@
+{#- Rename-selected fragment. Rendered into #panel by POST /rename/selected/*;
+    also included by _panel.html, where "rsel" is not defined and this prints nothing. -#}
+{% if rsel is defined %}
+<div id="rename-selected">
+  <div class="panel-head">
+    <h2>Rename selected files</h2>
+    <button type="button" id="panel-close" data-panel-close aria-label="Close">&times;</button>
+  </div>
+  {% if error %}<p class="panel-error" id="panel-msg" role="alert">{{ error }}</p>{% endif %}
+  <p><small>Click a row in the table to go back to its details.</small></p>
+
+  {% if ids and not result %}
+  <form id="rename-sel-preview" hx-post="/rename/selected/preview" hx-target="#panel" hx-swap="innerHTML">
+    {% for i in ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+    <fieldset>
+      <legend>{{ ids | length }} row(s) selected. Template (dry run; nothing changes until you confirm)</legend>
+      {% for name, pat in templates.items() %}
+      <label><input type="radio" name="template" value="{{ name }}" {% if template == name %}checked{% endif %}>
+        {{ name }} <code>{{ pat }}</code></label><br>
+      {% endfor %}
+      <label><input type="radio" name="template" value="custom" {% if template == "custom" %}checked{% endif %}> custom</label>
+      <input type="text" name="pattern" value="{{ pattern }}" size="28" placeholder="{author}_{year}"><br>
+      <small>Placeholders:
+        {% for p, desc in placeholders.items() %}<code>{{ "{" ~ p ~ "}" }}</code> {{ desc }}{% if not loop.last %}; {% endif %}{% endfor %}.
+        Only items with status <em>matched</em> are renamed. Files stay in their folder.</small><br>
+      <button type="submit">Preview</button>
+    </fieldset>
+  </form>
+  {% endif %}
+
+  {% if plan %}
+  <h3>Preview</h3>
+  <p>{{ plan.renames | length }} to rename, {{ plan.skipped | length }} skipped,
+     {{ plan.collisions | length }} with a suffix because the name was taken.</p>
+  <table class="rename-table">
+    <thead><tr><th>Current</th><th>New</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for e in plan.entries if e.action != "same" %}
+    <tr class="{{ 'skip' if e.action == 'skip' else '' }}">
+      <td>{{ e.old_rel_path }}</td>
+      <td>{{ e.new_rel_path or "" }}</td>
+      <td>{% if e.case_only %}case only. {% endif %}{{ e.reason }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">Nothing to rename.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if plan.renames %}
+  <form id="rename-sel-apply" hx-post="/rename/selected/apply" hx-target="#panel" hx-swap="innerHTML">
+    {% for i in ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+    <input type="hidden" name="template" value="{{ template }}">
+    <input type="hidden" name="pattern" value="{{ pattern }}">
+    <input type="hidden" name="token" value="{{ plan.token }}">
+    <label><input type="checkbox" name="confirm" value="yes"> I checked the preview; rename {{ plan.renames | length }} file(s)</label>
+    <button type="submit">Rename</button>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  {% if result %}
+  <h3>{{ "Undo" if undo else "Rename" }} result{% if result.batch_id %} (batch {{ result.batch_id }}){% endif %}</h3>
+  <ul>
+    {% for msg in result.recovered %}<li>{{ msg }}</li>{% endfor %}
+    {% for old, new in result.done %}<li>{{ old }} &rarr; {{ new }}</li>{% endfor %}
+    {% for old, new, err in result.failed %}<li class="failed">FAILED {{ old }} &rarr; {{ new }}: {{ err }}</li>{% endfor %}
+    {% for path, reason in result.skipped %}<li class="skip">skipped {{ path }}: {{ reason }}</li>{% endfor %}
+  </ul>
+  <p>{{ result.done | length }} done, {{ result.failed | length }} failed, {{ result.skipped | length }} skipped.</p>
+  {% if not undo and result.batch_id and result.done %}
+  <form id="rename-sel-undo" hx-post="/rename/selected/undo" hx-target="#panel" hx-swap="innerHTML">
+    <input type="hidden" name="batch_id" value="{{ result.batch_id }}">
+    <label><input type="checkbox" name="confirm" value="yes"> confirm undo of batch {{ result.batch_id }}</label>
+    <button type="submit">Undo</button>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  {% if retry_undo is defined and retry_undo and not result %}
+  <form id="rename-sel-undo" hx-post="/rename/selected/undo" hx-target="#panel" hx-swap="innerHTML">
+    <input type="hidden" name="batch_id" value="{{ retry_undo }}">
+    <label><input type="checkbox" name="confirm" value="yes"> confirm undo of batch {{ retry_undo }}</label>
+    <button type="submit">Undo</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}

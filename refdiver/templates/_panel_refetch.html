@@ -1,0 +1,37 @@
+{# Re-fetch metadata (moved to the top of the panel). Included by _panel.html with the panel context;
+   refetch and refetch_query are optional. #}
+<style>
+  #panel-refetch table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  #panel-refetch th, #panel-refetch td { text-align: left; padding: .15rem .3rem; border-bottom: 1px solid #ddd;
+                                         vertical-align: top; overflow-wrap: anywhere; }
+  #panel-refetch .changes td.new { background: #e3f3e3; }
+  #panel-refetch .replaces td.new { background: #fde6b0; }
+</style>
+<div id="panel-refetch">
+  <h4>Re-fetch metadata</h4>
+  <form id="panel-refetch-form" hx-post="/items/{{ item.id }}/refetch" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style">
+    <input type="text" name="query" size="34" aria-label="DOI or publisher URL" placeholder="DOI or publisher URL"
+           value="{{ refetch_query if refetch_query is defined and refetch_query else "" }}">
+    <button type="submit">Look up</button>
+  </form>
+  {% if refetch is defined and refetch %}
+  <p><small>Found{% if refetch.kind == "page" %} on the publisher page (no Crossref record){% else %} at Crossref{% endif %}:
+    {{ refetch.doi or refetch.source_url or "" }}. Nothing has been changed yet.</small></p>
+  <table id="panel-refetch-preview">
+    <tr><th>Field</th><th>Now</th><th>After</th></tr>
+    {% for r in refetch.rows %}
+    <tr class="{% if r.replaces_edit %}replaces{% elif r.changes %}changes{% endif %}">
+      <td>{{ r.label }}</td><td>{{ r.current }}</td><td class="new">{{ r.new if r.new else "(not given, kept)" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if refetch.replaces %}<p class="panel-error">This replaces what you edited by hand: {{ refetch.replaces | join(", ") }}.</p>{% endif %}
+  {% if not refetch.any_change %}<p><small>The fetched metadata matches what is stored.</small></p>{% endif %}
+  <form id="panel-refetch-apply" hx-post="/items/{{ item.id }}/refetch/apply" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style">
+    <input type="hidden" name="query" value="{{ refetch.query }}">
+    {% if refetch.source_url %}<input type="hidden" name="source_url" value="{{ refetch.source_url }}">{% else %}<input type="hidden" name="doi" value="{{ refetch.doi or "" }}">{% endif %}
+    {% if refetch.owner %}<label><input type="checkbox" name="dup_ok" value="yes"> Item {{ refetch.owner }} already has this DOI; apply anyway</label><br>{% endif %}
+    <button type="submit" name="confirm" value="yes">Apply these changes</button>
+  </form>
+  {% endif %}
+</div>

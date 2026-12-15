@@ -1,0 +1,40 @@
+{#- Sub-folder browser (directories only, inside the OneDrive root). Context: path (stored form) or none on error,
+    dirs [{name, path}], parent (stored form or none), truncated, error, show_hidden (noise folders listed),
+    hidden_count (noise folders left out). The hidden flag is carried on every navigation link. -#}
+{% set hq = "&hidden=1" if show_hidden else "" %}
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% else %}
+<p>Browsing <code>{{ path }}</code>
+  {% if parent is not none %}<button type="button" class="linklike" hx-get="/watched/browse?path={{ parent | urlencode }}{{ hq }}"
+    hx-target="#watched-browse" hx-swap="innerHTML">&uarr; up</button>{% endif %}
+  {% if path != "." %}
+  <form class="inline" method="post" action="/watched/add" hx-post="/watched/add" hx-target="#watched-list" hx-swap="innerHTML" hx-sync="this:drop">
+    <input type="hidden" name="folder" value="{{ path }}"><button type="submit">Add this folder</button>
+  </form>
+  {% endif %}
+</p>
+{% if show_hidden %}
+<p class="note">Hidden folders (dot-folders and profile clutter such as <code>AppData</code>) are shown.
+  <button type="button" class="linklike" hx-get="/watched/browse?path={{ path | urlencode }}"
+    hx-target="#watched-browse" hx-swap="innerHTML">Hide hidden folders</button></p>
+{% elif hidden_count %}
+<p class="note">{{ hidden_count }} hidden folder{{ "" if hidden_count == 1 else "s" }} (dot-folders and profile clutter such as <code>AppData</code>) not listed.
+  <button type="button" class="linklike" hx-get="/watched/browse?path={{ path | urlencode }}&amp;hidden=1"
+    hx-target="#watched-browse" hx-swap="innerHTML">Show hidden folders</button></p>
+{% endif %}
+{% if dirs %}
+<ul class="browse-list">
+  {% for d in dirs %}
+  <li><button type="button" class="linklike" hx-get="/watched/browse?path={{ d.path | urlencode }}{{ hq }}"
+        hx-target="#watched-browse" hx-swap="innerHTML">{{ d.name }}</button>
+    <form class="inline" method="post" action="/watched/add" hx-post="/watched/add" hx-target="#watched-list" hx-swap="innerHTML" hx-sync="this:drop">
+      <input type="hidden" name="folder" value="{{ d.path }}"><button type="submit" aria-label="Add {{ d.name }}">Add</button>
+    </form></li>
+  {% endfor %}
+</ul>
+{% if truncated %}<p class="note">Only the first {{ dirs | length }} sub-folders are shown; type the path to add others.</p>{% endif %}
+{% else %}
+<p class="note">No sub-folders here.</p>
+{% endif %}
+{% endif %}

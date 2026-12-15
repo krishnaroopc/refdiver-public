@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver - groups</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+  table { border-collapse: collapse; margin-top: 1rem; width: auto; }
+  td, th { padding: .35rem .6rem; border-bottom: 1px solid #ddd; text-align: left; }
+  form.inline { display: inline; }
+  .error { color: #a00; } .ok { color: #070; }
+</style>
+</head>
+<body>
+<h1>Groups</h1>
+<p><a href="/">Back to library</a></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if message %}<p class="ok" role="status">{{ message }}</p>{% endif %}
+<form method="post" action="/groups/create">
+  <input type="text" name="name" placeholder="New group name" required>
+  <button type="submit">Create</button>
+</form>
+<table>
+  <tr><th>Name</th><th>Items</th><th>Rename</th><th></th></tr>
+  {% for g in groups %}
+  <tr>
+    <td><a href="/?group={{ g.id }}">{{ g.name }}</a></td>
+    <td>{{ g.item_count }}</td>
+    <td>
+      <form class="inline" method="post" action="/groups/rename">
+        <input type="hidden" name="group_id" value="{{ g.id }}">
+        <input type="text" name="name" value="{{ g.name }}" required>
+        <button type="submit">Rename</button>
+      </form>
+    </td>
+    <td>
+      <form class="inline" method="post" action="/groups/delete"
+            onsubmit="return confirm('Delete this group? Items are kept.')">
+        <input type="hidden" name="group_id" value="{{ g.id }}">
+        <button type="submit">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4">No groups yet.</td></tr>
+  {% endfor %}
+</table>
+</body>
+</html>

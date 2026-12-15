@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver: watched folders</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<meta name="color-scheme" content="light">
+{#- htmx 2 does not swap 4xx/5xx responses by default. Every refusal on this page is an HTML fragment the user
+    must see, so the swap rules are set here (htmx reads this meta tag; no script needed). Non-HTML errors
+    (e.g. the plain-text 403 of the Origin check) are swapped in as plain text, which is harmless and visible. -#}
+<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":false}]}'>
+<script src="/static/htmx.min.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<p><a href="/">&larr; library</a></p>
+<h1>Watched folders</h1>
+<p class="note">The list below is read from the config file each time. A running <code>watch</code> process reads it only
+  when it starts: restart <code>watch</code> after a change to pick it up. Adding a folder scans it in the background
+  (never downloading cloud-only files). Removing a folder removes its library records, never the PDFs.</p>
+<p class="note">The root is your user profile folder, so folders from any OneDrive account inside it can be watched. The root
+  itself cannot be added (it would scan your whole profile); pick a folder inside it.</p>
+
+<h2>Add a folder</h2>
+<form class="watched-add" method="post" action="/watched/add"
+      hx-post="/watched/add" hx-target="#watched-list" hx-swap="innerHTML" hx-sync="this:drop">
+  <label>Folder, relative to the OneDrive root:
+    <input type="text" name="folder" size="40" placeholder="e.g. magnetic or Papers/2024" autocomplete="off" required></label>
+  <button type="submit">Add and scan</button>
+</form>
+<div id="watched-browse" class="browse">
+  <button type="button" hx-get="/watched/browse?path=." hx-target="#watched-browse" hx-swap="innerHTML">Browse folders</button>
+</div>
+
+<h2>Watch list</h2>
+<div id="watched-list">{% include "_watched_list.html" %}</div>
+<div id="watched-preview" class="watched-preview"></div>
+
+<h2>Scan</h2>
+{% include "_watched_scan.html" %}
+</body>
+</html>

@@ -1,0 +1,15 @@
+{% for item in items %}
+{% include "_row.html" %}
+{% else %}
+<tr><td colspan="8">No items found.</td></tr>
+{% endfor %}
+{% if total is defined and (total > items|length or page > 1) %}
+{% set qs = "?q=" ~ (q | urlencode) ~ "&group=" ~ (group if group is not none else "") ~ "&sort=" ~ (sort | urlencode) ~ "&desc=" ~ ("true" if desc else "false") ~ "&page=" %}
+{% set base = "/" ~ qs %}
+{% set hxbase = "/items" ~ qs %}
+<tr class="pager"><td colspan="8">
+  {% if items %}Showing {{ first }}&ndash;{{ last }} of {{ total }}{% else %}{{ total }} in all{% endif %}
+  {% if page > 1 %} &middot; <a href="{{ base }}{{ page - 1 }}" hx-get="{{ hxbase }}{{ page - 1 }}" hx-target="#rows" hx-push-url="false">Previous</a>{% endif %}
+  {% if items and last < total %} &middot; <a href="{{ base }}{{ page + 1 }}" hx-get="{{ hxbase }}{{ page + 1 }}" hx-target="#rows" hx-push-url="false">Next</a>{% endif %}
+</td></tr>
+{% endif %}

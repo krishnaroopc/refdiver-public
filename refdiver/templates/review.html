@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver: needs review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<meta name="color-scheme" content="light">
+<script src="/static/htmx.min.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/panel.js" defer></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+  .error { background: #f4c7c7; padding: .5rem .8rem; }
+  .notice { background: #cdeccd; padding: .5rem .8rem; }
+  .note { color: #666; font-size: .9rem; }
+  .preview { background: #f6f6f6; border: 1px solid #ddd; padding: .5rem .8rem; margin: .4rem 0; }
+  form.inline { display: inline; }
+  code { background: #f2f2f2; padding: 0 .2rem; }
+</style>
+</head>
+<body>
+<p><a href="/">&larr; library</a></p>
+<h1>Needs review</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+
+<p class="note">{{ total }} item(s) waiting{% if total > rows | length %}, showing the first {{ rows | length }}{% endif %}.
+  Accept a suggested DOI, or type a DOI or a publisher page URL (its <code>citation_doi</code> / <code>citation_*</code> tags are read).
+  You see the result before anything is changed.</p>
+
+<p id="open-msg" role="status"></p>
+{#- Same layout and shared script as the library page (static/panel.js, not copied). Click a row for the details
+    panel, double-click it to open the PDF. Accept / Look up / Use this stay plain form posts (full page reload); the
+    forms, links, buttons and inputs carry data-no-panel so they never open the panel.
+    Row refresh: this list has no #row-N targets (its rows are not the library's rows, so the panel's out-of-band
+    table row from a save has nothing to replace: htmx just drops it and logs htmx:oobErrorNoTarget to the console,
+    nothing on the page changes). The list refreshes on reload; an item the panel turned into "matched" leaves it then. -#}
+<div id="layout">
+<div id="table-pane">
+{% if rows %}
+<p class="note" id="review-refresh-note">Changes made in the details panel (edit, re-fetch) do not update this list. Reload the page to refresh it;
+  an item that is no longer waiting for review leaves the list then.</p>
+<table>
+  <thead><tr><th>Item</th><th>Files</th><th>Suggested DOI</th><th>Set DOI or URL</th></tr></thead>
+  <tbody id="rows" data-panel-url="/items/{id}/panel" data-open-url="/open">
+  {% for r in rows %}
+  <tr data-item-id="{{ r.id }}" title="Click for details, double-click to open the PDF">
+    <td>#{{ r.id }} {{ r.title or "(no title)" }}<br><span class="note">{{ r.author_text }}</span></td>
+    <td>{% for f in r.files %}{{ f }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+    <td>
+      {% if r.suggested_doi %}
+      <a data-no-panel href="{{ r.suggested_link }}" rel="noopener noreferrer" target="_blank">{{ r.suggested_doi }}</a>
+      <form class="inline" data-no-panel method="post" action="/review/{{ r.id }}/accept">
+        <button type="submit" data-no-panel>Accept</button>
+      </form>
+      {% else %}<span class="note">none</span>{% endif %}
+    </td>
+    <td>
+      <form data-no-panel method="post" action="/review/{{ r.id }}/lookup">
+        <input type="text" data-no-panel name="query" size="40" placeholder="10.1000/xyz or https://..."
+               value="{% if error_item == r.id or preview_item == r.id %}{{ query }}{% endif %}">
+        <button type="submit" data-no-panel>Look up</button>
+      </form>
+    </td>
+  </tr>
+  {% if preview and preview_item == r.id %}
+  <tr>
+    <td colspan="4">
+      <div class="preview">
+        <strong>{{ "Crossref" if preview.kind == "crossref" else "Publisher page (citation_* tags)" }}</strong><br>
+        {{ preview.title or "(no title)" }}<br>
+        <span class="note">{{ preview.author_text }}</span><br>
+        {% if preview.journal %}{{ preview.journal }}{% endif %}{% if preview.year %} ({{ preview.year }}){% endif %}<br>
+        {% if preview.doi %}DOI <a data-no-panel href="{{ preview.doi_link }}" rel="noopener noreferrer" target="_blank">{{ preview.doi }}</a>{% else %}<span class="note">no DOI on the page</span>{% endif %}
+        {% if preview.source_url %}<br><span class="note">from {{ preview.source_url }}</span>{% endif %}
+        <form data-no-panel method="post" action="/review/{{ r.id }}/confirm">
+          {% if preview.kind == "crossref" %}
+          <input type="hidden" name="doi" value="{{ preview.doi }}">
+          {% else %}
+          <input type="hidden" name="source_url" value="{{ preview.source_url }}">
+          {% endif %}
+          {% if owner %}
+          <label data-no-panel><input type="checkbox" data-no-panel name="dup_ok" value="yes"> Item #{{ owner }} already has this DOI; apply anyway</label><br>
+          {% endif %}
+          <button type="submit" data-no-panel>Use this (mark matched)</button>
+        </form>
+      </div>
+    </td>
+  </tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Nothing to review.</p>
+{% endif %}
+</div>
+<aside id="panel" aria-label="Details"></aside>
+</div>
+</body>
+</html>

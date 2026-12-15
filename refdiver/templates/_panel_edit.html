@@ -1,0 +1,15 @@
+{# Notices after hand edits and re-fetch (the form itself moved into the metadata list). Included by
+   _panel.html with the panel context plus, from panel_edit_ui: edit_notice, edit_form, refetch, refetch_query,
+   row_item (after a save: the table row, out of band). All optional. #}
+<style>
+  .panel-note { color: #1b5e20; }
+</style>
+{% if edit_notice is defined and edit_notice %}<p class="panel-note" id="panel-edit-note" role="status">{{ edit_notice }}</p>{% endif %}
+{% if item.edited_fields %}
+<p><small id="panel-edited">Edited by hand: {{ item.edited_fields | join(", ") | replace("_", " ") }}. Rescans, backfills and
+  re-matching leave these fields alone.</small></p>
+{% endif %}
+
+{% if row_item is defined and row_item %}{# the changed item's table row, swapped in place by htmx #}
+<template>{% with item = row_item, oob = true %}{% include "_row.html" %}{% endwith %}</template>
+{% endif %}

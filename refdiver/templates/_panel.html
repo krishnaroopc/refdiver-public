@@ -1,0 +1,113 @@
+{# The metadata lines are edited in place. One form (#panel-edit-form) wraps the list; Save and Cancel sit in the
+   header (form= attribute) and start disabled. static/panel.js enables them when a control differs from its data-orig.
+   A rejected save re-renders with edit_form (the typed text), then they start enabled. #}
+{% set fv = edit_form if edit_form is defined and edit_form else {} %}
+{% set stored = {
+  "title": item.title or "", "authors": item.author_text, "year": item.year if item.year is not none else "",
+  "journal": item.journal or "", "volume": item.volume or "", "issue": item.issue or "", "pages": item.pages or "",
+  "article_number": item.article_number or "", "doi": item.doi or "", "abstract": item.abstract or "" } %}
+{% macro ef(name, rows=0) -%}
+{%- set shown = fv[name] if name in fv else stored[name] -%}
+{%- if rows -%}
+<textarea id="pf-{{ name }}" class="ef" name="{{ name }}" rows="{{ rows }}" data-orig="{{ stored[name] }}">{{ shown }}</textarea>
+{%- else -%}
+<input id="pf-{{ name }}" class="ef" type="text" name="{{ name }}" value="{{ shown }}" data-orig="{{ stored[name] }}"{% if name == "year" %} inputmode="numeric" maxlength="4" size="6"{% endif %}>
+{%- endif -%}
+{%- endmacro %}
+{% set edit_dirty = fv | length > 0 %}
+<div id="panel-body" data-item-id="{{ item.id }}">
+  <div class="panel-head">
+    <h2>{{ item.title or "(untitled)" }}</h2>
+    <div class="panel-head-btns">
+      <button type="submit" form="panel-edit-form" id="panel-edit-save" data-edit-save{% if not edit_dirty %} disabled{% endif %}>Save changes</button>
+      <button type="button" id="panel-edit-cancel" data-edit-cancel{% if not edit_dirty %} disabled{% endif %}>Cancel</button>
+      <button type="button" id="panel-close" data-panel-close aria-label="Close details">&times;</button>
+    </div>
+  </div>
+  {% if message %}<p class="panel-error" id="panel-msg" role="alert">{{ message }}</p>{% endif %}
+
+  {# "Saved" notice, the edited-by-hand note and the out-of-band table row. #}
+  <div id="panel-slot-edit" class="panel-slot">{% include "_panel_edit.html" ignore missing %}</div>
+
+  {# DOI/URL re-fetch, shown first (moved out of the edit slot). #}
+  <div id="panel-slot-refetch" class="panel-slot">{% include "_panel_refetch.html" ignore missing %}</div>
+
+  <form id="panel-edit-form" hx-post="/items/{{ item.id }}/edit" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style" autocomplete="off">
+  <dl class="meta">
+    {# Needs review / Matched can be switched by hand (a no-DOI article is matched by editing it); other statuses (new, duplicate) are shown only. #}
+    {% if item.status in ("needs_review", "matched") %}
+    {% set shown_status = fv["status"] if "status" in fv else item.status %}
+    <dt><label for="pf-status">Status</label></dt><dd><select id="pf-status" class="ef" name="status" data-orig="{{ item.status }}">
+      <option value="needs_review"{% if shown_status == "needs_review" %} selected{% endif %}>Needs review</option>
+      <option value="matched"{% if shown_status == "matched" %} selected{% endif %}>Matched</option>
+    </select></dd>
+    {% else %}
+    <dt>Status</dt><dd><span class="badge badge-{{ item.status }}">{{ item.status | replace("_", " ") | capitalize }}</span></dd>
+    {% endif %}
+    {% if item.suggested_doi %}<dt>Suggested DOI</dt><dd>{{ item.suggested_doi }}</dd>{% endif %}
+    <dt>Type</dt><dd>{{ item.item_type }}</dd>
+    <dt><label for="pf-title">Title</label></dt><dd>{{ ef("title", 2) }}</dd>
+    <dt><label for="pf-authors">Authors</label></dt><dd>{{ ef("authors", 2) }}</dd>
+    <dt><label for="pf-year">Year</label></dt><dd>{{ ef("year") }}</dd>
+    <dt><label for="pf-journal">Journal</label></dt><dd>{{ ef("journal") }}</dd>
+    <dt><label for="pf-volume">Volume</label></dt><dd>{{ ef("volume") }}</dd>
+    <dt><label for="pf-issue">Issue</label></dt><dd>{{ ef("issue") }}</dd>
+    <dt><label for="pf-pages">Pages</label></dt><dd>{{ ef("pages") }}</dd>
+    <dt><label for="pf-article_number">Article number</label></dt><dd>{{ ef("article_number") }}</dd>
+    <dt><label for="pf-doi">DOI</label></dt><dd class="doi-line">{{ ef("doi") }}{% if item.doi_link %} <a class="doi-open" href="{{ item.doi_link }}" rel="noopener noreferrer" target="_blank" title="Open {{ item.doi_link }}">doi.org</a>{% endif %}</dd>
+    <dt>URL</dt><dd>{% if item.url_link %}<a href="{{ item.url_link }}" rel="noopener noreferrer" target="_blank">{{ item.url }}</a>{% else %}{{ item.url or "" }}{% endif %}</dd>
+    <dt><label for="pf-abstract">Abstract</label></dt><dd class="abstract">{{ ef("abstract", 6 if stored.abstract else 1) }}</dd>
+  </dl>
+  </form>
+
+  <h3>File</h3>
+  {% if files %}
+  <ul class="files">
+    {% for f in files %}
+    {# Names only, full relative path in the tooltip. Only the FIRST file (lowest id) is clickable: /open and
+       /open-folder take just the item id from the request, never a path, and act on the first file. #}
+    <li>{% if loop.first and can_open %}<button type="button" class="linklike file-link" title="{{ f.rel_path }}" hx-post="/open" hx-vals='{"item_id": "{{ item.id }}"}' hx-target="#open-msg" hx-swap="innerHTML">{{ f.name }}</button>{% else %}<span class="path" title="{{ f.rel_path }}">{{ f.name }}</span>{% endif %}<br>
+      <small>Folder: {% if loop.first and can_open %}<button type="button" class="linklike folder-link" title="{{ f.folder_path or '(library root)' }}" hx-post="/open-folder" hx-vals='{"item_id": "{{ item.id }}"}' hx-target="#open-msg" hx-swap="innerHTML">{{ f.folder_name }}</button>{% else %}<span title="{{ f.folder_path or '(library root)' }}">{{ f.folder_name }}</span>{% endif %}{% if f.cloud_only %} &middot; cloud-only (OneDrive){% endif %}{% if not loop.first %} &middot; not clickable: opening works on the first file only{% endif %}</small></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p><small>No file recorded for this item.</small></p>
+  {% endif %}
+
+  <h3>Groups</h3>
+  <ul class="groups" id="panel-groups">
+    {% for g in item_groups %}
+    <li>{{ g.name }}
+      <form class="inline" hx-post="/items/{{ item.id }}/groups/remove" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style">
+        <input type="hidden" name="group_id" value="{{ g.id }}">
+        <button type="submit" aria-label="Remove from group {{ g.name }}">Remove</button>
+      </form></li>
+    {% else %}
+    <li><small>Not in any group.</small></li>
+    {% endfor %}
+  </ul>
+  {% if other_groups %}
+  <form class="inline" id="panel-group-add" hx-post="/items/{{ item.id }}/groups/add" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style">
+    <select name="group_id" aria-label="Add to group">
+      {% for g in other_groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+    </select>
+    <button type="submit">Add to group</button>
+  </form>
+  {% endif %}
+
+  {% include "_panel_cite.html" %}
+
+  {% if bibtex_text %}
+  <details id="panel-bibtex-details">
+    <summary>BibTeX</summary>
+    <pre id="panel-bibtex" class="copy-text">{{ bibtex_text }}</pre>
+    <button type="button" class="copy" data-copy-target="panel-bibtex">Copy BibTeX</button>
+  </details>
+  {% else %}
+  <h3>BibTeX</h3>
+  <p><small>Duplicates are not exported to BibTeX.</small></p>
+  {% endif %}
+
+  {# Rename-selected preview. #}
+  <div id="panel-slot-rename" class="panel-slot">{% include "_panel_rename.html" ignore missing %}</div>
+</div>

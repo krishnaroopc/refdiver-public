@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver: duplicates</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { width: 8rem; color: #555; font-weight: normal; }
+  .cluster { border: 1px solid #ccc; border-radius: .4rem; padding: .6rem .9rem; margin: 1rem 0; overflow-x: auto; }
+  .conf { padding: .1rem .5rem; border-radius: 1rem; font-size: .8rem; }
+  .conf-high { background: #cdeccd; }
+  .conf-medium { background: #fde6b0; }
+  .conf-low { background: #f4c7c7; }
+  .error { background: #f4c7c7; padding: .5rem .8rem; }
+  .notice { background: #cdeccd; padding: .5rem .8rem; }
+  .note { color: #666; font-size: .9rem; }
+  .skip { color: #8a5a00; }
+  .failed { color: #a00; }
+  code { background: #f2f2f2; padding: 0 .2rem; word-break: break-all; }
+</style>
+</head>
+<body>
+<p><a href="/">&larr; library</a></p>
+<h1>Duplicates</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+<p class="note">Removed copies go to the Recycle Bin (never deleted for good); restore one from
+  there and rescan to bring it back. Nothing changes until you preview and confirm.</p>
+
+{% if plan %}
+<h2>Preview ({{ "send to Recycle Bin" if plan.mode == "remove" else "mark items as duplicate" }})</h2>
+<p>{{ plan.actions | length }} to {{ "recycle" if plan.mode == "remove" else "mark" }}, {{ plan.skipped | length }} skipped.</p>
+<table>
+  <thead><tr><th>File</th><th>Kept copy</th><th>Action</th><th>Note</th></tr></thead>
+  <tbody>
+  {% for e in plan.entries %}
+  <tr class="{{ 'skip' if e.action == 'skip' else '' }}">
+    <td>{{ e.rel_path }}{% if e.cloud_only %} (cloud-only){% endif %}</td>
+    <td>{{ e.keep_rel_path }}</td>
+    <td>{% if e.action == "trash" %}send to Recycle Bin{% elif e.action == "mark" %}mark item duplicate{% else %}skip{% endif %}
+        {% if e.action == "trash" and e.marks_item %}; item marked duplicate{% endif %}</td>
+    <td>{{ e.reason }} <span class="conf conf-{{ e.confidence }}">{{ e.confidence }}</span></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4">Nothing selected.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if plan.actions %}
+<form method="post" action="/duplicates/apply">
+  {% for name, value in form %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <input type="hidden" name="token" value="{{ plan.token }}">
+  <label><input type="checkbox" name="confirm" value="yes"> I checked the preview; go ahead with {{ plan.actions | length }} file(s)</label>
+  <button type="submit">Apply</button>
+</form>
+{% endif %}
+<p><a href="/duplicates">Back to the duplicate list</a></p>
+{% endif %}
+
+{% if result %}
+<h2>{{ "Undo" if undo else "Removal" }} result{% if result.batch_id %} (batch {{ result.batch_id }}){% endif %}</h2>
+<ul>
+  {% for msg in result.recovered %}<li>{{ msg }}</li>{% endfor %}
+  {% for src, dst in result.done %}<li>{{ src }} &rarr; {{ dst }}</li>{% endfor %}
+  {% for src, dst, err in result.failed %}<li class="failed">FAILED {{ src }}: {{ err }}</li>{% endfor %}
+  {% for path, reason in result.skipped %}<li class="skip">skipped {{ path }}: {{ reason }}</li>{% endfor %}
+</ul>
+<p>{{ result.done | length }} done, {{ result.failed | length }} failed, {{ result.skipped | length }} skipped.
+   <a href="/duplicates">Back to the duplicate list</a></p>
+{% endif %}
+
+{% if clusters %}
+<form method="post" action="/duplicates/preview">
+<p>{{ total }} cluster(s){% if total > clusters | length %}, first {{ clusters | length }} shown{% endif %}.
+  For each cluster pick the copy to keep and tick the copies to act on.
+  <label>Action:
+    <select name="mode">
+      <option value="remove" {% if mode == "remove" %}selected{% endif %}>send ticked copies to the Recycle Bin</option>
+      <option value="mark" {% if mode == "mark" %}selected{% endif %}>only mark their items as duplicate</option>
+    </select></label>
+  <button type="submit">Preview</button></p>
+{% for c in clusters %}
+<div class="cluster" id="c-{{ c.cid }}">
+  <p><span class="conf conf-{{ c.confidence }}">{{ c.confidence }} confidence</span>
+     {% for t in c.tiers %}{{ labels[t] }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <ul class="note">{% for e in c.edges %}<li>{{ e.reason }} ({{ e.confidence }})</li>{% endfor %}</ul>
+  <p><button type="submit" formaction="/duplicates/dismiss" name="dismiss" value="{{ c.cid }}"
+     title="Remember that these are different papers; they will not be listed again">Not a duplicate</button></p>
+  {% if c.confidence == "low" %}
+  <p><label><input type="checkbox" name="low_ok" value="{{ c.cid }}"> These are the same paper
+     (low-confidence match, e.g. an article and its supporting information)</label></p>
+  {% endif %}
+  <table>
+    <tr><th>Keep</th>{% for m in c.members %}<td><label><input type="radio" name="keep_{{ c.cid }}" value="{{ m.file_id }}"
+        {% if m.file_id == c.suggested_keep %}checked{% endif %}> keep this one</label></td>{% endfor %}</tr>
+    <tr><th>Act on</th>{% for m in c.members %}<td><label><input type="checkbox" name="remove" value="{{ m.file_id }}"
+        {% if m.file_id != c.suggested_keep and c.match_to_keep(m.file_id) == "high" %}checked{% endif %}> remove / mark</label></td>{% endfor %}</tr>
+    <tr><th>Match</th>{% for m in c.members %}<td>{% if m.file_id == c.suggested_keep %}suggested to keep{% else %}{% set mc = c.match_to_keep(m.file_id) %}<span class="conf conf-{{ mc }}">{{ mc }}</span>{% endif %}</td>{% endfor %}</tr>
+    <tr><th>Title</th>{% for m in c.members %}<td>{{ m.title or "" }}</td>{% endfor %}</tr>
+    <tr><th>Authors</th>{% for m in c.members %}<td>{{ m.authors | join("; ") }}</td>{% endfor %}</tr>
+    <tr><th>Year</th>{% for m in c.members %}<td>{{ m.year or "" }}</td>{% endfor %}</tr>
+    <tr><th>Journal</th>{% for m in c.members %}<td>{{ m.journal or "" }}</td>{% endfor %}</tr>
+    <tr><th>DOI</th>{% for m in c.members %}<td>{{ m.doi or "" }}</td>{% endfor %}</tr>
+    <tr><th>Status</th>{% for m in c.members %}<td>{{ (m.status or "no item") | replace("_", " ") | capitalize }}{% if m.si %} (looks like SI){% endif %}</td>{% endfor %}</tr>
+    <tr><th>File</th>{% for m in c.members %}<td><code>{{ m.rel_path }}</code></td>{% endfor %}</tr>
+    <tr><th>Size</th>{% for m in c.members %}<td>{{ m.size }} bytes{% if m.cloud_only %}, cloud-only{% endif %}</td>{% endfor %}</tr>
+    <tr><th>sha256</th>{% for m in c.members %}<td>{{ (m.content_hash or "not read")[:12] }}</td>{% endfor %}</tr>
+  </table>
+</div>
+{% endfor %}
+<p><button type="submit">Preview</button></p>
+</form>
+{% elif clusters is not none and not plan and not result %}
+<p>No duplicates found.</p>
+{% endif %}
+
+<h2>History</h2>
+{% if batches %}
+<table>
+  <thead><tr><th>Batch</th><th>Kind</th><th>When (UTC)</th><th>Done</th><th>Undone</th><th>Failed</th><th></th></tr></thead>
+  <tbody>
+  {% for b in batches %}
+  <tr>
+    <td>{{ b.id }}</td>
+    <td>{{ b.kind }}{% if b.undoes_batch_id %} of {{ b.undoes_batch_id }}{% endif %}</td>
+    <td>{{ b.created_at }}</td>
+    <td>{{ b.done or 0 }}</td><td>{{ b.undone or 0 }}</td><td>{{ b.failed or 0 }}</td>
+    <td>{% if b.done and b.kind == "mark" %}
+      <form method="post" action="/duplicates/undo">
+        <input type="hidden" name="batch_id" value="{{ b.id }}">
+        <label><input type="checkbox" name="confirm" value="yes"> confirm</label>
+        <button type="submit">Undo</button>
+      </form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No removals yet.</p>
+{% endif %}
+
+<h2 id="dismissed">Dismissed pairs ("not a duplicate")</h2>
+{% if dismissed %}
+<p class="note">{{ dismissed_total }} pair(s){% if dismissed_total > dismissed | length %}, newest {{ dismissed | length }} shown{% endif %}.
+  Undismiss a pair to let it be listed again if its items still match. No file is touched.</p>
+<table>
+  <thead><tr><th>Item</th><th>Other item</th><th>When (UTC)</th><th></th></tr></thead>
+  <tbody>
+  {% for p in dismissed %}
+  <tr class="dismissed-pair">
+    {% for it in (p.a, p.b) %}
+    <td>{{ it.title or "(no title)" }}{% if it.year %} ({{ it.year }}){% endif %}
+      {% if it.doi %}<br><span class="note">{{ it.doi }}</span>{% endif %}
+      {% for rel in it.rel_paths %}<br><code>{{ rel }}</code>{% else %}<br><span class="note">no file in the library</span>{% endfor %}</td>
+    {% endfor %}
+    <td>{{ p.created_at }}</td>
+    <td>{% if p.a.file_ids and p.b.file_ids %}
+      <form method="post" action="/duplicates/undismiss">
+        <input type="hidden" name="item_a" value="{{ p.a.id }}">
+        <input type="hidden" name="item_b" value="{{ p.b.id }}">
+        <button type="submit">Undismiss</button>
+      </form>{% else %}<span class="note">has no effect while an item has no file</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No dismissed pairs.</p>
+{% endif %}
+</body>
+</html>

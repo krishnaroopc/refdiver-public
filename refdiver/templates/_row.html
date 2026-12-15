@@ -1,0 +1,12 @@
+{#- One library table row. Included by _rows.html, and (with oob) by _panel_edit.html after a save,
+    wrapped in <template> so htmx swaps the row in place (hx-swap-oob, matched by id). -#}
+<tr id="row-{{ item.id }}" data-item-id="{{ item.id }}" title="Click for details, double-click to open the PDF"{% if oob is defined and oob %} hx-swap-oob="true"{% endif %}>
+  <td data-col="select" data-no-panel><input type="checkbox" name="ids" value="{{ item.id }}" form="bulk" aria-label="Select"></td>
+  <td data-col="title">{{ item.title or "(untitled)" }}</td>
+  <td data-col="authors">{{ item.author_text }}</td>
+  <td data-col="year">{{ item.year if item.year is not none else "" }}</td>
+  <td data-col="journal">{{ item.journal or "" }}</td>
+  <td data-col="folder"{% if item.folder_rel %} title="{{ item.folder_rel }}"{% endif %}>{{ item.folder_name or "" }}</td>
+  <td data-col="doi">{% if item.doi_link %}<a data-no-panel href="{{ item.doi_link }}" rel="noopener noreferrer" target="_blank">{{ item.doi }}</a>{% endif %}</td>
+  <td data-col="status"><span class="badge badge-{{ item.status }}">{{ item.status | replace("_", " ") | capitalize }}</span></td>
+</tr>

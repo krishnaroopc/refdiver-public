@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refdiver: about</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/fontsize.js"></script>
+<meta name="color-scheme" content="light">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1b1b1b; }
+  .about { max-width: 46rem; }
+  .about dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.2rem; margin: .5rem 0 1rem; }
+  .about dt { font-weight: 600; }
+  .about dd { margin: 0; }
+  .about pre.licence { white-space: pre-wrap; background: #f6f6f6; border: 1px solid #ddd; padding: .8rem;
+                       font-size: .9em; line-height: 1.4; }
+</style>
+</head>
+<body>
+<p><a href="/">&larr; library</a></p>
+<div class="about">
+<h1 class="brand"><img src="/static/icon.png" alt="" width="32" height="32">{{ app_name }}</h1>
+<p>{{ description }}</p>
+
+<h2>Version</h2>
+<dl>
+  <dt>Version</dt><dd>{{ version }}</dd>
+</dl>
+
+<h2>Author</h2>
+<dl>
+  <dt>Name</dt><dd>{{ author_name }}</dd>
+  <dt>Email</dt><dd><a href="mailto:{{ author_email }}">{{ author_email }}</a></dd>
+</dl>
+
+<h2>Copyright and licence</h2>
+<p>{{ copyright }}. {{ app_name }} is free software released under the {{ license_name }}.</p>
+<pre class="licence" id="licence">Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+
+<h2>Third-party software</h2>
+<p>{{ app_name }} includes open-source packages and citation styles that keep their own licences.
+{% if has_notices %}<a href="/about/notices">View the third-party notices</a>.{% else %}The list is in <code>THIRD_PARTY_NOTICES.md</code> in the source repository.{% endif %}</p>
+<p class="note">{{ app_name }} is an independent project. It is not affiliated with, endorsed by or derived from
+  Mendeley, Elsevier, Zotero, Crossref, Microsoft or any other product it works alongside; those names belong to their
+  owners. Metadata comes from the public Crossref REST API.</p>
+</div>
+</body>
+</html>

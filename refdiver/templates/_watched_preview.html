@@ -1,0 +1,65 @@
+{#- Remove preview / result / error. Context: folder, preview (folderremove.RemovePreview or none), error, result
+    (RemoveResult), notes, config_backup, confirm_word, oob_list (also refresh the watch list). The confirm form
+    carries the preview's fingerprint as `token`; the server recomputes it. -#}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+<div class="notice" role="status">
+  <p><strong>Removed</strong> <code>{{ folder }}</code> from the watch list.</p>
+  {% if result.noop %}
+  <p>No library records were under this folder, so nothing was deleted and no database backup was needed.</p>
+  {% else %}
+  <ul>
+    <li>{{ result.files_removed }} file records removed from the library.</li>
+    <li>{{ result.items_deleted }} items deleted; {{ result.items_kept }} items kept because they also have a file in another folder.</li>
+    <li>{{ result.folders_removed }} folder rows and {{ result.authors_removed }} unused authors removed.</li>
+    <li>Database backup: <code>{{ result.backup_path }}</code></li>
+  </ul>
+  {% endif %}
+  <p>The PDFs on disk were not touched. The previous config is saved as <code>{{ config_backup }}</code> next to it.
+     Restart <code>watch</code> if it is running.</p>
+  {% for n in notes %}<p class="note">{{ n }}</p>{% endfor %}
+</div>
+{% elif preview %}
+<div class="preview-box">
+  <h3>Remove <code>{{ preview.folder }}</code> from the watch list?</h3>
+  <ul>
+    <li>{{ preview.files }} file records under this folder would be removed from the library.</li>
+    <li>{{ preview.items_deleted }} items would be deleted{% if preview.items_deleted %}
+      ({% for s, n in preview.status_counts.items() if n %}{{ s | replace("_", " ") }}: {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.</li>
+    <li>{{ preview.items_kept }} items stay because they also have a file in another folder.</li>
+    <li>{{ preview.folders }} folder rows would be dropped.</li>
+    <li>The PDFs on disk are never moved or deleted. A database backup is made first.</li>
+  </ul>
+  {% if preview.edited or preview.grouped %}
+  <p class="error warn"><strong>Warning:</strong> {{ preview.edited }} of the items to be deleted were edited by hand and
+    {{ preview.grouped }} belong to a group. Their edits and group memberships will be lost.</p>
+  {% endif %}
+  {% if covered_by %}
+  <p class="error warn"><strong>Warning:</strong> Still covered by another watched entry:
+    {% for e in covered_by %}<code>{{ e }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+    The next scan will add these PDFs back as new items.</p>
+  {% endif %}
+  {% if preview.whole_library %}
+  <p class="error warn"><strong>This removes the whole library.</strong> Every item with a file and its metadata would be deleted from the database
+    (the PDFs stay on disk).</p>
+  {% endif %}
+  {% if preview.sample_titles %}
+  <p>Items that would be deleted{% if preview.items_deleted > preview.sample_titles | length %} (first {{ preview.sample_titles | length }} of {{ preview.items_deleted }}){% endif %}:</p>
+  <ul class="samples">{% for t in preview.sample_titles %}<li>{{ t }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if preview.blocked %}
+  <p class="error" role="alert"><strong>Cannot be removed now:</strong> {{ preview.blocked }}</p>
+  {% else %}
+  <form method="post" action="/watched/remove" hx-post="/watched/remove" hx-target="#watched-preview" hx-swap="innerHTML">
+    <input type="hidden" name="folder" value="{{ preview.folder }}">
+    <input type="hidden" name="token" value="{{ preview.fingerprint }}">
+    {% if preview.whole_library %}
+    <label>Type <code>{{ confirm_word }}</code> to confirm:
+      <input type="text" name="confirm" autocomplete="off" size="12" required></label>
+    {% endif %}
+    <button type="submit">Remove folder and its library records</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% if oob_list %}<div id="watched-list" hx-swap-oob="innerHTML">{% include "_watched_list.html" %}</div>{% endif %}

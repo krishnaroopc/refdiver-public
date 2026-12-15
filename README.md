@@ -8,6 +8,27 @@ free and open source under the MIT licence (see [License](#author-and-licence)).
 Features: scan, Crossref lookup, title search, OCR fallback, rename with undo, BibTeX, CSL
 citations, duplicates, groups, a folder watcher, and a text export of the database.
 
+## Installation
+
+**Windows installer (easiest).** Download `refdiver-<version>-setup.exe` from the
+[latest release](https://github.com/krishnaroopc/refdiver-public/releases/latest) and run it.
+No administrator rights are needed. It adds a Start Menu entry (and optionally a Desktop
+shortcut) and asks once for the contact email address that Crossref requires. The installer is
+not code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway".
+Then add the folders to watch on the Watched folders page. Details are under
+[Desktop app](#desktop-app).
+
+**From source.** Needs Windows 11 and Python 3:
+
+```
+git clone https://github.com/krishnaroopc/refdiver-public.git
+cd refdiver-public
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+Then create `config.local.toml` as described under [Local configuration](#local-configuration).
+
 ## Quick start
 
 ```

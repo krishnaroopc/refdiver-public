@@ -361,7 +361,8 @@ def test_workflow_uses_no_secret_but_the_github_token() -> None:
     assert "pull_request_target" not in text
 
 
-def test_workflow_has_no_signing_or_mac_packaging_commands() -> None:
+def test_workflow_has_no_signing_or_notarisation_commands() -> None:
+    # The macOS disk image is made by build_dmg.sh (ad-hoc signature only, verified there).
     code = "\n".join(line for line in _workflow_text().splitlines() if not line.lstrip().startswith("#"))
     for word in ("codesign", "notarytool", "signtool", "productbuild", "pkgbuild", "hdiutil", "makensis"):
         assert word not in code.lower(), word

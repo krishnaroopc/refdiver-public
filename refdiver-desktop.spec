@@ -251,10 +251,41 @@ coll = COLLECT(
 )
 
 if MACOS:
-    # Unsigned, not notarised. info_plist: render at the display's native resolution.
+    import re  # noqa: E402
+
+    def _version():
+        """``__version__`` from refdiver/__init__.py (as build_installer.ps1 reads it)."""
+        init = PACKAGE / "__init__.py"
+        if not init.is_file():  # the packaging tests run this spec on a scratch tree
+            return "0.0.0"
+        match = re.search(r'^__version__\s*=\s*"([^"]+)"', init.read_text(encoding="utf-8"), re.M)
+        return match.group(1) if match else "0.0.0"
+
+    VERSION = _version()
+    # Ad-hoc signed by PyInstaller only (no Developer ID), not notarised: on first start
+    # macOS asks for a confirmation in System Settings > Privacy & Security.
     app = BUNDLE(
         coll,
         name="refdiver.app",
         icon=ICON,
-        info_plist={"NSHighResolutionCapable": True},
+        bundle_identifier="org.refdiver.desktop",
+        version=VERSION,
+        info_plist={
+            "CFBundleName": "refdiver",
+            "CFBundleDisplayName": "refdiver",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            # Render at the display's native resolution.
+            "NSHighResolutionCapable": True,
+            # The wheels for Apple silicon (onnxruntime, opencv, numpy) need macOS 14 or later.
+            "LSMinimumSystemVersion": "14.0",
+            "LSApplicationCategoryType": "public.app-category.productivity",
+            # The window loads the app's own server on http://127.0.0.1:<port>/.
+            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+            # The folder watcher and the server keep working while the window is hidden.
+            "NSAppSleepDisabled": True,
+            # Asked only if moving a file to the Trash falls back to Finder.
+            "NSAppleEventsUsageDescription":
+                "refdiver asks Finder to move removed duplicate files to the Trash.",
+        },
     )

@@ -10,12 +10,12 @@
 <div id="panel-refetch">
   <h4>Re-fetch metadata</h4>
   <form id="panel-refetch-form" hx-post="/items/{{ item.id }}/refetch" hx-target="#panel" hx-swap="innerHTML" hx-include="#cite-style">
-    <input type="text" name="query" size="34" aria-label="DOI or publisher URL" placeholder="DOI or publisher URL"
+    <input type="text" name="query" size="34" aria-label="DOI, arXiv ID or publisher URL" placeholder="DOI, arXiv ID or publisher URL"
            value="{{ refetch_query if refetch_query is defined and refetch_query else "" }}">
     <button type="submit">Look up</button>
   </form>
   {% if refetch is defined and refetch %}
-  <p><small>Found{% if refetch.kind == "page" %} on the publisher page (no Crossref record){% else %} at Crossref{% endif %}:
+  <p><small>Found{% if refetch.kind == "page" %} on the publisher page (no Crossref record){% elif (refetch.doi or "").startswith("10.48550/arxiv.") %} at DataCite (arXiv){% else %} at Crossref{% endif %}:
     {{ refetch.doi or refetch.source_url or "" }}. Nothing has been changed yet.</small></p>
   <table id="panel-refetch-preview">
     <tr><th>Field</th><th>Now</th><th>After</th></tr>

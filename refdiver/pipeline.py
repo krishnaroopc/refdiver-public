@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from refdiver import db
+from refdiver import arxiv, db
 from refdiver.crossref import CrossrefError, InvalidDoiError, TitleSearch
 from refdiver.extract import DoiCandidate, ExtractError, ExtractionResult, extract_pdf
 from refdiver.matchcheck import (
@@ -72,6 +72,7 @@ from refdiver.matchcheck import (
     looks_like_supporting_info,
     strip_references,
     title_in_text,
+    title_letters_in_text,
     title_similarity,
     year_in_text,
 )
@@ -248,7 +249,11 @@ def _lookup_candidates(
             continue
         if first_known is None:
             first_known = (meta, doi)
-        if title_in_text(meta.get("title"), evidence_text):
+        title = meta.get("title")
+        # Old arXiv PDFs often have a text layer without spaces.
+        if title_in_text(title, evidence_text) or (
+            arxiv.is_arxiv_doi(doi) and title_letters_in_text(title, evidence_text)
+        ):
             return (meta, doi), first_known
     return None, first_known
 

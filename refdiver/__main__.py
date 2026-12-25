@@ -91,11 +91,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--close-action", choices=("hide", "quit"), default="quit",
         help="what the close button does: quit the app (default) or hide it to the tray",
     )
-    desktop_cmd.add_argument(
-        "--minimize-action", choices=("tray", "taskbar"), default="tray",
-        help="what minimising the window does: hide it to the tray (default) or leave it "
-        "on the taskbar",
-    )
+    if sys.platform == "darwin":
+        # Mac users expect a minimised window in the Dock; a hidden one is only in the menu bar.
+        desktop_cmd.add_argument(
+            "--minimize-action", choices=("tray", "taskbar"), default="taskbar",
+            help="what minimising the window does: leave it in the Dock (taskbar, default) "
+            "or hide it to the menu-bar icon (tray)",
+        )
+    else:
+        desktop_cmd.add_argument(
+            "--minimize-action", choices=("tray", "taskbar"), default="tray",
+            help="what minimising the window does: hide it to the tray (default) or leave it "
+            "on the taskbar",
+        )
     desktop_cmd.add_argument(
         "--no-window", action="store_true",
         help="TEST AFFORDANCE (smoke tests): run the server and watcher with no window or "

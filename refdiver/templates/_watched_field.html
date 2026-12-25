@@ -1,0 +1,6 @@
+{#- The folder box of the add form; POST /watched/pick answers with it again. Context: field_value (text in the box),
+    field_error (why the folder chosen in the window cannot be added), field_focus (put the cursor in the box). -#}
+<label>Folder:
+  <input type="text" name="folder" size="40" placeholder="e.g. magnetic or Papers/2024" autocomplete="off" required
+         value="{{ field_value or "" }}"{% if field_focus %} autofocus{% endif %}></label>
+{% if field_error %}<p class="error" role="alert">{{ field_error }}</p>{% endif %}

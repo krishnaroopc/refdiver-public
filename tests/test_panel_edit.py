@@ -540,7 +540,7 @@ def test_refetch_errors_show_in_the_panel(env) -> None:
     assert lookup_post(client, 9999, LECUN_DOI).status_code == 404
 
 
-def test_refetch_without_mailto_answers_503_in_the_panel(tmp_path: Path) -> None:
+def test_refetch_without_lookups_answers_503_in_the_panel(tmp_path: Path) -> None:
     db_path = tmp_path / "n.sqlite"
     conn = db.open_db(db_path)
     with conn:
@@ -548,7 +548,7 @@ def test_refetch_without_mailto_answers_503_in_the_panel(tmp_path: Path) -> None
     conn.close()
     client = TestClient(create_app(db_path), base_url=BASE)
     r = lookup_post(client, item, LECUN_DOI)
-    assert r.status_code == 503 and "mailto" in message_of(r.text)
+    assert r.status_code == 503 and "not available" in message_of(r.text)
 
 
 def test_refetch_doi_owned_by_another_item_needs_the_checkbox(env) -> None:

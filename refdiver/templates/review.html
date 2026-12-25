@@ -24,11 +24,12 @@
 <body>
 <p><a href="/">&larr; library</a></p>
 <h1>Needs review</h1>
+{% with state = "load" %}{% include "_contact.html" %}{% endwith %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
 
 <p class="note">{{ total }} item(s) waiting{% if total > rows | length %}, showing the first {{ rows | length }}{% endif %}.
-  Accept a suggested DOI, or type a DOI or a publisher page URL (its <code>citation_doi</code> / <code>citation_*</code> tags are read).
+  Accept a suggested DOI, or type a DOI, an arXiv ID or a publisher page URL (its <code>citation_doi</code> / <code>citation_*</code> tags are read).
   You see the result before anything is changed.</p>
 
 <p id="open-msg" role="status"></p>
@@ -60,7 +61,7 @@
     </td>
     <td>
       <form data-no-panel method="post" action="/review/{{ r.id }}/lookup">
-        <input type="text" data-no-panel name="query" size="40" placeholder="10.1000/xyz or https://..."
+        <input type="text" data-no-panel name="query" size="40" placeholder="10.1000/xyz, arXiv:1706.03762 or https://..."
                value="{% if error_item == r.id or preview_item == r.id %}{{ query }}{% endif %}">
         <button type="submit" data-no-panel>Look up</button>
       </form>
@@ -70,7 +71,7 @@
   <tr>
     <td colspan="4">
       <div class="preview">
-        <strong>{{ "Crossref" if preview.kind == "crossref" else "Publisher page (citation_* tags)" }}</strong><br>
+        <strong>{{ ("DataCite (arXiv)" if (preview.doi or "").startswith("10.48550/arxiv.") else "Crossref") if preview.kind == "crossref" else "Publisher page (citation_* tags)" }}</strong><br>
         {{ preview.title or "(no title)" }}<br>
         <span class="note">{{ preview.author_text }}</span><br>
         {% if preview.journal %}{{ preview.journal }}{% endif %}{% if preview.year %} ({{ preview.year }}){% endif %}<br>

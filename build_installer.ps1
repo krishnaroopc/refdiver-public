@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   Run build_desktop.ps1 first: this packs dist\refdiver. The installer is per-user (no
-  administrator rights), adds a Start Menu entry (and an optional Desktop shortcut), asks once for
-  the Crossref contact address and writes %APPDATA%\refdiver\config.local.toml if there is none.
+  administrator rights), adds a Start Menu entry (and an optional Desktop shortcut), writes
+  %APPDATA%\refdiver\config.local.toml if there is none (it asks no questions about it).
   Uninstalling removes the program, never the library in %APPDATA%\refdiver.
 
   Inno Setup 6 is found on PATH, in the per-user or system Program Files folder. Install it with

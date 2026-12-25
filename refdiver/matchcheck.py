@@ -28,6 +28,8 @@ from difflib import SequenceMatcher
 # Fraction of the title's content words that must be found (3 of 4, 6 of 8).
 TITLE_MATCH_FRACTION = 0.75
 MIN_TOKEN_LEN = 3
+# Shortest title (letters and digits) that ``title_letters_in_text`` accepts.
+MIN_RUN_LETTERS = 20
 
 # Function words that say nothing about which paper this is. Words shorter
 # than MIN_TOKEN_LEN are dropped anyway.
@@ -146,6 +148,16 @@ def title_in_text(title: str | None, text: str) -> bool:
             lo += 1
         best = max(best, len(counts))
     return best >= TITLE_MATCH_FRACTION * len(words)
+
+
+def title_letters_in_text(title: str | None, text: str) -> bool:
+    """True if ``title``'s letters and digits occur in ``text`` as one unbroken run.
+
+    For text layers that lost their spaces ("TheLargeNLimitof..."), where
+    ``title_in_text`` finds no words. Titles under ``MIN_RUN_LETTERS`` never match.
+    """
+    letters = _letters_and_digits(title or "")
+    return len(letters) >= MIN_RUN_LETTERS and letters in _letters_and_digits(text)
 
 
 def looks_like_supporting_info(page1_text: str) -> bool:

@@ -69,6 +69,7 @@ _JUNK_LINE_RES = tuple(
         # "Rheol Acta 28:511-519 (1989)": a year plus a page range or vol:page.
         rf"(?=.*\b{_YEAR}\b)(?=.*(?:\b\d+\s*[-–—]\s*\d+\b|\b\d+\s*:\s*\d+))",
         r"\bvol(?:ume)?\.?\s*\d+|\bno\.\s*\d+|\bpp?\.\s*\d+|\bissn\b",
+        r"^arxiv\s*:",  # the margin stamp, often the largest type on the page
         r"downloaded from|all rights reserved|©|\(c\)\s*\d{4}|copyright",
         r"https?://|www\.|\bdoi\b|\b10\.\d{4,9}/",
         r"\b(?:received|accepted|published|revised|available online)\b.{0,20}\d",

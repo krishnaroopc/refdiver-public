@@ -541,6 +541,10 @@ def _record_file(
     try:
         # Served from the directory listing on Windows: no open, no hydration.
         st = entry.stat(follow_symlinks=False)
+    except FileNotFoundError:
+        # Linux and macOS stat the file again here (Windows answers from the listing),
+        # so a file renamed since the folder was listed is gone: not a new file.
+        return
     except OSError as exc:
         result.errors.append((rel, str(exc)))
         return

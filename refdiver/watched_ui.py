@@ -4,8 +4,12 @@ Routes (every POST is behind ``csrf.OriginCheckMiddleware``, set up in
 ``web.create_app``; answers are small HTML fragments for htmx):
 
 - ``GET  /watched``               the page (list read from the config file on every request)
+- ``POST /watched/pick``          the Browse button: open the system's folder window
+                                  (``folderdialog``) and put the choice in the folder box;
+                                  nothing is added yet
 - ``GET  /watched/browse?path=``  sub-DIRECTORIES of a folder inside the root (OneDrive
-                                  folders first; profile noise hidden unless ``&hidden=1``)
+                                  folders first; profile noise hidden unless ``&hidden=1``);
+                                  shown only where no folder window is available
 - ``POST /watched/add``           validate (``watchcfg``), save, start a background scan
 - ``POST /watched/remove-preview`` what removing a CURRENT list entry would delete
 - ``POST /watched/remove``        confirm: config entry first, then the DB removal
@@ -14,7 +18,7 @@ Routes (every POST is behind ``csrf.OriginCheckMiddleware``, set up in
 
 No folder from a request reaches the file system unchecked: ``remove`` /
 ``remove-preview`` / ``scan`` accept only a string equal to an entry that is in
-the config file right now; ``add`` goes through ``watchcfg.validate_new_folder``
+the config file right now; ``add`` and ``pick`` go through ``watchcfg.validate_new_folder``
 (root containment, ``..``, junctions, nesting); ``browse`` normalises the path
 with ``watchcfg.normalize_folder``, resolves it and refuses anything outside the
 root. Error messages come from the modules (written to be safe) or are fixed
@@ -40,10 +44,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from refdiver import db, folderremove, watchcfg
+from refdiver import db, folderdialog, folderremove, watchcfg
 from refdiver.scanjob import ScanManager
 
 logger = logging.getLogger(__name__)
@@ -73,6 +77,7 @@ NOT_IN_LIST = "That folder is not in the watch list (the list may have changed; 
 SCAN_RUNNING = (
     "A scan is running. Adding and removing folders is unavailable until it finishes."
 )
+PICKER_OPEN = "The folder window is already open (it may be behind another window)."
 DB_FAILED = "The library database could not be changed ({kind}). The library was not changed."
 
 
@@ -118,9 +123,15 @@ def make_router(
     onedrive_root: str | Path | None,
     config_path: str | Path | None,
     scan_manager: ScanManager | None,
+    folder_picker: folderdialog.FolderPicker | None = None,
 ) -> APIRouter:
-    """Router for ``/watched``. Without the root or the config path every route answers 503."""
+    """Router for ``/watched``. Without the root or the config path every route answers 503.
+
+    ``folder_picker`` replaces the system's folder window (tests).
+    """
     router = APIRouter()
+    picker = folder_picker or folderdialog.pick_folder
+    picker_open = threading.Lock()  # one folder window at a time
     templates = Jinja2Templates(directory=str(PACKAGE_DIR / "templates"))
     templates.env.autoescape = True
     ctx = _Ctx(
@@ -262,6 +273,38 @@ def make_router(
             oob=False, **list_ctx(), **scan_ctx(),
         )
 
+    @router.post("/watched/pick", response_class=HTMLResponse)
+    def pick(request: Request, folder: str = Form("")):
+        """Open the folder window and wait for it. ``folder`` is the text now in the box."""
+
+        def field(status: int, value: str, error: str | None = None) -> HTMLResponse:
+            return render(request, "_watched_field.html", status, field_value=value,
+                          field_error=error, field_focus=error is None)
+
+        if not ctx.configured:
+            return field(503, folder, NOT_CONFIGURED)
+        assert ctx.root is not None
+        if not picker_open.acquire(blocking=False):
+            return field(409, folder, PICKER_OPEN)
+        try:
+            chosen = picker(ctx.root)
+        except folderdialog.PickerUnavailable as exc:
+            logger.warning("watched: no folder window, showing the folder list: %s", exc)
+            response = browse(request)
+            response.headers["HX-Retarget"] = "#watched-browse"
+            return response
+        finally:
+            picker_open.release()
+        if chosen is None:
+            return Response(status_code=204)  # cancelled: htmx leaves the page as it is
+        current, list_error = read_list()
+        if list_error is not None:
+            return field(500, folder, list_error)
+        stored, problem = watchcfg.validate_new_folder(ctx.root, chosen, current)
+        if stored is None:
+            return field(400, folder, f"{chosen}: {problem}")
+        return field(200, stored)
+
     @router.get("/watched/browse", response_class=HTMLResponse)
     def browse(request: Request, path: str = ".", hidden: str = ""):
         if not ctx.configured:
@@ -344,8 +387,8 @@ def make_router(
                 return list_response(request, 400, error=problem)
             if ctx.scan is None:
                 return list_response(
-                    request, 503, error="Scanning is not available (the server has no "
-                    "contact address for Crossref in its config). Nothing was changed.")
+                    request, 503, error="Scanning is not available on this server. "
+                    "Nothing was changed.")
             if ctx.scan.is_running():
                 return list_response(request, 409, error=SCAN_RUNNING, oob_scan=True)
             try:

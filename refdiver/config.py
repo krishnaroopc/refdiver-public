@@ -82,7 +82,7 @@ DEFAULT_DB_PATH = REPO_ROOT / DB_NAME
 
 logger = logging.getLogger(__name__)
 
-REQUIRED_KEYS = ("onedrive_root", "mailto", "watched_folders")
+REQUIRED_KEYS = ("onedrive_root", "watched_folders")
 
 
 class ConfigError(Exception):
@@ -94,7 +94,7 @@ class Config:
     """Local settings. Values are never logged."""
 
     onedrive_root: str
-    mailto: str
+    mailto: str  # optional contact address for Crossref; "" when not given
     watched_folders: list[str]
     db_path: Path = DEFAULT_DB_PATH
 
@@ -144,7 +144,7 @@ def load_config(
         )
 
     for key in ("onedrive_root", "mailto"):
-        if not isinstance(data[key], str):
+        if not isinstance(data.get(key, ""), str):
             raise ConfigError(f"Config key '{key}' in {config_path} must be a string")
 
     root = Path(data["onedrive_root"])
@@ -180,7 +180,7 @@ def load_config(
 
     return Config(
         onedrive_root=data["onedrive_root"],
-        mailto=data["mailto"],
+        mailto=data.get("mailto", ""),
         watched_folders=list(folders),
         db_path=db_path,
     )

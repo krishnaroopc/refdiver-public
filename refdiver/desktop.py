@@ -16,8 +16,16 @@ answers (an error page with the reason if it does not).
 
 Close = quit (``--close-action quit``, the default) or hide to the tray
 (``--close-action hide``). Minimise = hide to the tray (``--minimize-action tray``,
-the default; ``taskbar`` leaves the window on the taskbar). The tray icon's
-"Open refdiver" brings the window back.
+the default on Windows and Linux; ``taskbar`` leaves the window on the taskbar,
+or in the Dock, the default on macOS). The tray icon's "Open refdiver" brings
+the window back.
+
+macOS: the tray icon is a menu-bar icon in pywebview's Cocoa loop
+(``_MacMenuBarIcon``), dialogs are native alerts (``refdiver.macos``), Cmd+Q
+goes through the same safe Quit (pywebview asks the window's ``closing``
+handler), a click on the Dock icon shows the hidden window
+(``PywebviewGui.on_dock_reopen``), and a first start without a config
+writes one (``PywebviewGui.prepare_config``).
 Quit (tray menu, or the close button by default): hide the window,
 ``WatchController.quit_when_safe``, stop the watcher, stop the server (waiting
 until it has answered every request in flight, so a batch whose request was
@@ -46,8 +54,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from refdiver import single_instance
+from refdiver import macos, single_instance
 from refdiver.config import ConfigError, default_config_path, load_config, resolve_data_dir
+from refdiver.contact import Contact
 from refdiver.desktop_server import DesktopServer
 from refdiver.desktop_watch import QuitReport, SecondWriterError, WatchController
 from refdiver.web import DEFAULT_HOST
@@ -181,6 +190,30 @@ class _PystrayTray:
         self._icon.stop()
 
 
+class _MacMenuBarIcon(_PystrayTray):
+    """macOS: the menu-bar icon lives in pywebview's Cocoa run loop.
+
+    pystray's own ``run_detached`` shows the icon from a helper thread, and its
+    ``stop`` stops the shared ``NSApplication`` (pywebview's loop) from the
+    calling thread; AppKit objects must only be touched on the main thread. So
+    the icon is shown here on the main thread (``start`` runs before
+    ``webview.start``), and ``stop`` only hides it on the main thread; the loop
+    ends when the window is destroyed.
+    """
+
+    def start(self) -> None:
+        self._icon.run_detached(lambda icon: None)  # no helper-thread show
+        self._icon.visible = True
+
+    def stop(self) -> None:
+        try:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(setattr, self._icon, "visible", False)
+        except Exception as exc:  # the process is ending; the icon goes with it
+            _say(f"refdiver: could not hide the menu-bar icon: {exc}")
+
+
 def _tray_image() -> Any:
     """The tray icon: ``static/icon.png`` (made by ``packaging/make_icon.py``), else a plain generated one."""
     from PIL import Image, ImageDraw
@@ -254,7 +287,8 @@ class PywebviewGui:
             ),
             pystray.MenuItem("Quit", lambda icon, item: on_quit()),
         )
-        return _PystrayTray(pystray.Icon("refdiver", _tray_image(), WINDOW_TITLE, menu))
+        icon = pystray.Icon("refdiver", _tray_image(), WINDOW_TITLE, menu)
+        return _MacMenuBarIcon(icon) if _is_macos() else _PystrayTray(icon)
 
     def run(self, window: Window, on_started: Callable[[], None], storage_path: Path) -> None:
         storage_path.mkdir(parents=True, exist_ok=True)
@@ -269,16 +303,60 @@ class PywebviewGui:
         self._webview().start(on_started, **options)
 
     def message_box(self, title: str, text: str) -> None:
+        if _is_macos() and self._mac_dialog(lambda: macos.alert(title, text), title, text):
+            return
         if not _is_windows():
             self._dialog(title, text)
             return
         _message_box(title, text, 0x10)  # MB_OK | MB_ICONERROR
 
     def confirm(self, title: str, text: str) -> bool:
+        if _is_macos():
+            answer: list[bool] = []
+            if self._mac_dialog(lambda: answer.append(macos.ask_yes_no(title, text)), title, text):
+                return answer[0]
         if not _is_windows():
             return self._dialog(title, text, default=True)
         # MB_YESNO | MB_ICONWARNING | MB_TOPMOST; 6 == IDYES
         return _message_box(title, text, 0x04 | 0x30 | 0x40000) == 6
+
+    def prepare_config(self, config_path: Path) -> None:
+        """macOS first start: write the config if it is missing.
+
+        Elsewhere nothing happens (the Windows installer writes the config).
+        A failure is logged and the missing config is reported as before.
+        """
+        if not _is_macos():
+            return
+        try:
+            if macos.first_start(config_path):
+                _say(f"refdiver: wrote {config_path}")
+        except (OSError, ValueError) as exc:
+            _say(f"refdiver: could not set up {config_path}: {exc}")
+
+    def on_dock_reopen(self, callback: Callable[[], None]) -> None:
+        """macOS: a click on the Dock icon while the window is hidden or minimised calls ``callback``.
+
+        Elsewhere nothing happens (there is no Dock). Must run before ``run``. If the
+        handler cannot be installed, that is logged and the app runs on without it (the
+        menu-bar icon still opens the window).
+        """
+        if not _is_macos():
+            return
+        try:
+            macos.install_dock_reopen(callback)
+        except Exception as exc:
+            _say(f"refdiver: the Dock icon will not reopen the window: {exc}")
+
+    def _mac_dialog(self, show: Callable[[], None], title: str, text: str) -> bool:
+        """Run a native macOS dialog; False (after logging) if it could not be shown."""
+        _say(f"{title}: {text}")
+        try:
+            show()
+        except macos.DialogError as exc:
+            _say(f"refdiver: could not show the dialog: {exc}")
+            return False
+        return True
 
     def _dialog(self, title: str, text: str, default: bool = True) -> bool:
         """Off Windows: stderr, plus the window's confirmation dialog when there is one.
@@ -300,6 +378,10 @@ def _is_windows() -> bool:
     return sys.platform == "win32"
 
 
+def _is_macos() -> bool:
+    return sys.platform == "darwin"
+
+
 def _message_box(title: str, text: str, flags: int) -> int:
     """Native Windows message box (callable from any thread, needs no GUI library)."""
     import ctypes
@@ -314,11 +396,14 @@ def ensure_streams(data_dir: Path) -> TextIO | None:
     """Give ``sys.stdout`` / ``sys.stderr`` a target when they are None.
 
     A windowed (no console) frozen build starts with both set to None, which
-    crashes uvicorn's log formatter. They are replaced by one append-mode file
+    crashes uvicorn's log formatter; a macOS app started from Finder or the Dock
+    has both on ``/dev/null``, which loses every message. Such streams are
+    replaced by one append-mode file
     ``<data_dir>/logs/refdiver.log`` (``os.devnull`` if it cannot be opened).
-    Returns the opened file, or None when both streams already existed.
+    Returns the opened file, or None when both streams already had a real target.
     """
-    if sys.stdout is not None and sys.stderr is not None:
+    out_lost, err_lost = _goes_nowhere(sys.stdout), _goes_nowhere(sys.stderr)
+    if not out_lost and not err_lost:
         return None
     try:
         folder = data_dir / LOG_DIR_NAME
@@ -326,11 +411,16 @@ def ensure_streams(data_dir: Path) -> TextIO | None:
         stream = open(folder / LOG_NAME, "a", encoding="utf-8", errors="replace", buffering=1)
     except OSError:
         stream = open(os.devnull, "w", encoding="utf-8")
-    if sys.stdout is None:
+    if out_lost:
         sys.stdout = stream
-    if sys.stderr is None:
+    if err_lost:
         sys.stderr = stream
     return stream
+
+
+def _goes_nowhere(stream: Any) -> bool:
+    """None (a windowed Windows build), or on macOS ``/dev/null`` (an app started from Finder)."""
+    return stream is None or (_is_macos() and macos.stream_goes_nowhere(stream))
 
 
 # -- shutdown (shared by both modes) -----------------------------------------------------
@@ -480,6 +570,9 @@ class _WindowedApp:
         )
         # Runs on the guard's listener thread; show() marshals to the GUI itself.
         self.guard.set_focus_callback(self.show)
+        on_dock_reopen = getattr(self.gui, "on_dock_reopen", None)  # macOS Dock icon (real GUI only)
+        if on_dock_reopen is not None:
+            on_dock_reopen(self.show)
         self.tray.start()
         try:
             self.gui.run(self.window, self.load_app, self.data_dir / PROFILE_DIR_NAME)
@@ -651,6 +744,9 @@ def run_desktop(
         return 0
 
     config_path = default_config_path(data_dir)
+    prepare_config = getattr(gui, "prepare_config", None)  # macOS first start (real GUI only)
+    if prepare_config is not None and not no_window:
+        prepare_config(config_path)
     try:
         config = config_loader(config_path, data_dir=data_dir)
     except ConfigError as exc:
@@ -662,11 +758,13 @@ def run_desktop(
 
     server = watcher = None
     try:
-        server = server_factory(config.db_path, config.onedrive_root, config.mailto,
+        # One object for both, so an address saved in the window reaches the watcher too.
+        contact = Contact(config.mailto, config_path)
+        server = server_factory(config.db_path, config.onedrive_root, contact,
                                 config_path)
         server.start()
         watcher = watcher_factory(config.db_path, config.onedrive_root, config.watched_folders,
-                                  mailto=config.mailto, config_path=config_path)
+                                  mailto=contact, config_path=config_path)
         watcher.start()
     except SecondWriterError as exc:
         _teardown_after_failed_start(guard, server, watcher)

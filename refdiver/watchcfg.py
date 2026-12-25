@@ -780,6 +780,7 @@ def remove_folder(config_path: str | Path, stored: str) -> str:
 # ------------------------------------------------------------- root rebase
 
 ROOT_KEY = "onedrive_root"
+MAILTO_KEY = "mailto"
 
 
 def _locate_string(text: str, key: str) -> _Entry:
@@ -818,6 +819,35 @@ def _locate_string(text: str, key: str) -> _Entry:
     if found is None:
         raise _LayoutError(f"{key} not found at the top level")
     return found
+
+
+def set_mailto(config_path: str | Path, address: str) -> None:
+    """Store the Crossref contact address: replace the ``mailto`` value or add the key.
+
+    A text edit that keeps every other byte, written like ``add_folder``. Raises
+    ``WatchConfigError`` (config unchanged) if the file cannot be edited.
+    """
+    path = Path(config_path)
+    old = _read_bytes(path)
+    text = _decode_bytes(old)
+    data = _parse_config_text(text)
+    try:
+        if MAILTO_KEY in data:
+            entry = _locate_string(text, MAILTO_KEY)
+            value = quote_entry(address, literal=text[entry.start] == "'")
+            new_text = text[:entry.start] + value + text[entry.end:]
+        else:  # a new line above the root's, which is always at the top level
+            start = _line_start(text, _locate_string(text, ROOT_KEY).start)
+            line = f"{MAILTO_KEY} = {quote_entry(address)}{_newline_style(text, start)}"
+            new_text = text[:start] + line + text[start:]
+    except _LayoutError:
+        raise WatchConfigError(
+            "The config file is written in a layout that cannot be edited safely here; "
+            "edit it by hand. Nothing was changed."
+        ) from None
+    if _parse_config_text(new_text) != {**data, MAILTO_KEY: address}:
+        raise WatchConfigError("The edited config did not check out; nothing was changed.")
+    _commit(path, old, new_text, lambda cfg: cfg.mailto == address)
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -948,7 +978,7 @@ def rebase_config(
         return (
             cfg.onedrive_root == expected[ROOT_KEY]
             and cfg.watched_folders == plan.watched
-            and cfg.mailto == expected.get("mailto")
+            and cfg.mailto == expected.get(MAILTO_KEY, "")
         )
 
     _commit(path, plan.old, plan.new_text, verify)

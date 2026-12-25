@@ -1,0 +1,16 @@
+{#- The request for a Crossref contact address (contact_ui). "idle" looks again later; "ask" does not, so the
+    form is never replaced while someone types. Pages include it with state "load". -#}
+{% if state == "ask" %}<div id="contact" class="contact-ask" role="status">
+<p><strong>Crossref is turning down paper lookups.</strong> It gives requests without a contact email a lower limit.
+  Adding an email address raises that limit. The address is kept on this computer and sent only to Crossref, with
+  each lookup. It is optional: without it, refdiver simply tries again later.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form hx-post="/contact" hx-target="#contact" hx-swap="outerHTML">
+  <input type="text" name="address" value="{{ typed or '' }}" size="32" maxlength="254" autocomplete="email" aria-label="Email address" placeholder="you@example.com">
+  <button type="submit">Save</button>
+  <button type="button" hx-post="/contact/dismiss" hx-target="#contact" hx-swap="outerHTML">Not now</button>
+</form>
+</div>
+{% elif state == "saved" %}<p id="contact" class="notice" role="status">Saved. Papers that could not be looked up are tried again at the next scan.</p>
+{% else %}<div id="contact" hx-get="/contact" hx-trigger="{{ 'load, ' if state == 'load' }}every 300s" hx-swap="outerHTML"></div>
+{% endif %}

@@ -14,6 +14,8 @@ The whole file skips, with the reason shown, when pypdfium2 is not installed.
 
 from __future__ import annotations
 
+import re
+
 import struct
 import threading
 import zlib
@@ -382,7 +384,9 @@ def test_line_size_bold_and_downward_geometry(tmp_path: Path) -> None:
     assert (authors.text, authors.size, authors.bold) == ("M. Curie and N. Bohr", 11.0, False)
     # y grows downward: baseline 80 lies inside the first line, which is above the second.
     assert first.top < 80 < first.bottom < second.top < 104 < second.bottom
-    assert first.bottom - first.top == pytest.approx(20 * 1.116, abs=0.6)  # Helvetica ascent+descent
+    # Helvetica is not embedded, so PDFium measures the font it substitutes, which differs by
+    # system (ascent + descent: 1.116 em on Windows, 1.189 em on Linux); one line, not two.
+    assert 20 * 1.0 < first.bottom - first.top < 20 * 1.3
 
 
 @pytest.mark.parametrize(("size", "expected"), [(10.3, 10.5), (10.2, 10.0), (10.7, 10.5), (10.8, 11.0)])
@@ -620,7 +624,11 @@ def test_a_real_u0002_glyph_after_a_doi_is_not_a_hyphen(tmp_path: Path) -> None:
     )
     pdf = write_pdf(tmp_path / "u2.pdf", [content], fonts=fonts)
     with with_pdfium(pdf) as doc:
-        assert "DOI: 10.1000/abc.123\x02\n1 Introduction text\n" in doc.page_text(0)
+        text = doc.page_text(0)
+    # Windows keeps the glyph as U+0002; on Linux the substituted font has no such glyph
+    # and PDFium drops it. Either way the line ends after the DOI and no hyphen appears.
+    assert re.search(r"DOI: 10\.1000/abc\.123\x02?\n1 Introduction text\n", text), text
+    assert "123-" not in text
     pdfio.set_backend("pdfium")
     assert [(c.doi, c.page, c.labeled) for c in extract_pdf(pdf).candidates] == [
         ("10.1000/abc.123", 1, True),

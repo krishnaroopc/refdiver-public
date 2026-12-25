@@ -1,8 +1,9 @@
 # refdiver
 
-A lightweight, local-first reference manager for Windows 11: it scans folders of PDFs, finds each
+A lightweight, local-first reference manager for Windows 11 and macOS: it scans folders of PDFs, finds each
 paper's DOI, fills in the metadata from Crossref, and renames, de-duplicates, groups, cites and
-exports them. Single user, nothing leaves your machine except the Crossref lookups. Hobby project,
+exports them. Single user, nothing leaves your machine except the metadata lookups
+(Crossref, and DataCite for arXiv papers). Hobby project,
 free and open source under the MIT licence (see [License](#author-and-licence)).
 
 Features: scan, Crossref lookup, title search, OCR fallback, rename with undo, BibTeX, CSL
@@ -13,10 +14,16 @@ citations, duplicates, groups, a folder watcher, and a text export of the databa
 **Windows installer (easiest).** Download `refdiver-<version>-setup.exe` from the
 [latest release](https://github.com/krishnaroopc/refdiver-public/releases/latest) and run it.
 No administrator rights are needed. It adds a Start Menu entry (and optionally a Desktop
-shortcut) and asks once for the contact email address that Crossref requires. The installer is
-not code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway".
+shortcut). The installer is not code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway".
 Then add the folders to watch on the Watched folders page. Details are under
 [Desktop app](#desktop-app).
+
+**macOS disk image (Apple silicon, macOS 14 or later).** Download
+`refdiver-<version>-macos-arm64.dmg` from the same release, open it and drag refdiver onto
+Applications. The app is not signed with an Apple Developer ID or notarised, so on its first start
+macOS says it cannot verify it: choose Done, then open System Settings > Privacy & Security and
+choose "Open Anyway" next to the refdiver message (once). Intel Macs are not supported (onnxruntime, used
+for OCR, publishes no Intel macOS build). Details are under [macOS](#macos).
 
 **From source.** Needs Windows 11 and Python 3:
 
@@ -25,6 +32,14 @@ git clone https://github.com/krishnaroopc/refdiver-public.git
 cd refdiver-public
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+```
+
+On macOS use Python 3.12 (OCR needs a Python older than 3.13) and `.venv/bin/python` instead of
+`.venv\Scripts\python`:
+
+```
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
 Then create `config.local.toml` as described under [Local configuration](#local-configuration).
@@ -60,9 +75,13 @@ Create `config.local.toml` in the repo root (it is gitignored and must not be co
 
 ```toml
 onedrive_root = "C:/Users/you"
-mailto = "you@example.com"
 watched_folders = ["OneDrive - Work/Papers", "OneDrive/Theses"]
 ```
+
+You can add `mailto = "you@example.com"`, a contact address for Crossref. It is optional: with
+one, Crossref allows faster lookups. refdiver never asks for it during installation or at the
+first start; the app shows a small notice only if Crossref turns down lookups without an
+address, and you can dismiss it. The address is sent to Crossref only.
 
 `onedrive_root` is the folder that every stored path is relative to (the
 library's paths are stored as e.g. `OneDrive - Work/Papers/x.pdf`). Watched
@@ -123,7 +142,9 @@ edit (an add or remove on `/watched`, step 6) overwrites
 instead. Restoring the database without the matching config (or the other way
 round) makes every file look missing.
 
-`/watched` browses from the root but hides profile clutter (`AppData`,
+Browse on `/watched` opens the system's folder window, starting at the root, and puts the
+chosen folder in the box; "Add and scan" then adds it. On Linux this needs `zenity` or
+`kdialog`. Without them the page lists the folders itself and hides profile clutter (`AppData`,
 `Application Data`, dot-folders) behind a "Show hidden folders" link.
 
 ## Text export of the database
@@ -157,7 +178,9 @@ are shortened first, so the Bin shows a shortened name). Items marked
 Two files with the same DOI or file name (an article and its supporting
 information, `paper (2).pdf`) whose sizes differ by more than 3 times are
 listed as a low-confidence match, since they are probably different documents;
-removing one needs the "these are the same paper" tick.
+removing one needs the "these are the same paper" tick. The same goes for a
+file still in the review queue whose suggested DOI is that of another item (for
+example another version of the same paper).
 
 ## Article numbers
 
@@ -211,7 +234,7 @@ file changes. A Crossref failure is not recorded, so that item is retried.
 The same app in its own window with a tray icon, instead of a browser tab. It
 runs the web UI and the folder watcher together in one program. The browser
 version (`python -m refdiver`, above) is unchanged and still works on the same
-library. The window is Edge WebView2, which Windows 11 ships; Windows 11 only.
+library. The window is Edge WebView2, which Windows 11 ships (on macOS see [macOS](#macos)).
 
 Run from source:
 
@@ -225,9 +248,8 @@ config and database live), `--close-action {quit,hide}` (default `quit`), `--min
 
 Windows installer: download `refdiver-<version>-setup.exe` from the Releases page and run it. It
 installs for the current user (no administrator rights), adds a Start Menu entry (and optionally a
-Desktop shortcut), and asks once for the contact address that Crossref requires; that is written
-to `%APPDATA%\refdiver\config.local.toml` together with a default profile root. Add the folders
-to watch on the Watched folders page. Uninstalling removes the program and keeps your library in
+Desktop shortcut), and writes `%APPDATA%\refdiver\config.local.toml` with your profile folder as
+the root if there is none. Add the folders to watch on the Watched folders page. Uninstalling removes the program and keeps your library in
 `%APPDATA%\refdiver`. To build the installer yourself, build the app (below), install
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) and run
 `.\build_installer.ps1`; the result is `dist\installer\refdiver-<version>-setup.exe`.
@@ -253,11 +275,45 @@ shortcuts yourself (it writes two `refdiver.lnk` files and nothing else):
 There is no start-at-login. To add it, put a shortcut in the Startup folder
 (`shell:startup`); that is your choice.
 
+### macOS
+
+The same app runs on macOS (Apple silicon) as `refdiver.app`; the window is the system's
+WebKit. Differences from Windows:
+
+- The tray icon is a menu-bar icon with the same menu (Open refdiver, Pause / Resume watcher,
+  Quit). Minimising puts the window in the Dock (`--minimize-action tray` hides it to the
+  menu-bar icon instead). Clicking the Dock icon brings a hidden or minimised window back.
+  Cmd+Q, the app menu's Quit and the window's close button all use the
+  same safe Quit as the menu-bar Quit.
+- The data folder is `~/Library/Application Support/refdiver` (see below). On the first start
+  without a `config.local.toml` there, the app writes the config with your home folder as the root, as the Windows installer does. Then add the
+  folders to watch on the Watched folders page. OneDrive keeps its files in
+  `~/Library/CloudStorage/OneDrive-<account>`; files that are online-only there are skipped like
+  cloud-only files on Windows.
+- Removed duplicates go to the macOS Trash.
+- Messages (errors, "refdiver is still working") are native alerts. Output goes to
+  `logs/refdiver.log` in the data folder.
+
+Run from source: `.venv/bin/python -m refdiver desktop`. Build the app and the disk image
+on a Mac (about 300 MB, not committed):
+
+```
+bash build_desktop.sh --dry-run   # shows what it would do, changes nothing
+bash build_desktop.sh             # writes build/, dist/refdiver/ and dist/refdiver.app
+bash build_dmg.sh                 # dist/installer/refdiver-<version>-macos-arm64.dmg
+```
+
+The app is ad-hoc signed only (no Apple Developer ID) and not notarised, hence the one-time
+"Open Anyway" step. `refdiver.app/Contents/MacOS/refdiver-console` is the console variant
+(`refdiver-console scan --config ...` and the test-only `--no-window`). There is no
+start-at-login; add refdiver under System Settings > General > Login Items if you want it.
+
 ### Where the data lives
 
 One folder holds `config.local.toml` and `refdiver.sqlite`. Order: `--data-dir`,
 then the `REFDIVER_HOME` environment variable, then the default: the repo root
-when run from source, `%APPDATA%\refdiver` for the packaged exe. The packaged
+when run from source, `%APPDATA%\refdiver` for the packaged exe
+(`~/Library/Application Support/refdiver` for the macOS app). The packaged
 app therefore never opens the repo-root database unless you point it there. On
 its first start it needs a `config.local.toml` in its folder (the message says
 where), then it creates a new, empty library there. The folder also gets
@@ -373,5 +429,4 @@ see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 refdiver is an independent project. It is not affiliated with, endorsed by or derived from
 Mendeley, Elsevier, Zotero, Crossref, Microsoft or any other product it is compared with or works
-alongside; those names belong to their owners. Metadata comes from the public Crossref REST API:
-set your own contact address (`mailto`) in `config.local.toml` so Crossref can reach you if needed.
+alongside; those names belong to their owners. Metadata comes from the public Crossref REST API.

@@ -749,7 +749,7 @@ def test_crossref_outage_on_accept_changes_nothing(env) -> None:
     assert item["status"] == "needs_review" and item["suggested_doi"] == LECUN_DOI
 
 
-def test_lookup_routes_503_without_mailto(tmp_path: Path) -> None:
+def test_lookup_routes_503_without_lookups(tmp_path: Path) -> None:
     db_path = tmp_path / "lib.sqlite"
     conn = db.open_db(db_path)
     with conn:
@@ -758,7 +758,7 @@ def test_lookup_routes_503_without_mailto(tmp_path: Path) -> None:
     client = TestClient(create_app(db_path), base_url=BASE)
     assert client.get("/review").status_code == 200
     r = client.post(f"/review/{item}/lookup", data={"query": "10.1000/x"}, headers=GOOD)
-    assert r.status_code == 503 and "mailto" in r.text
+    assert r.status_code == 503 and "not available" in r.text
 
 
 @pytest.mark.parametrize(

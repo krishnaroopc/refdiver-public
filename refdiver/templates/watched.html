@@ -16,6 +16,7 @@
 <body>
 <p><a href="/">&larr; library</a></p>
 <h1>Watched folders</h1>
+{% with state = "load" %}{% include "_contact.html" %}{% endwith %}
 <p class="note">The list below is read from the config file each time. A running <code>watch</code> process reads it only
   when it starts: restart <code>watch</code> after a change to pick it up. Adding a folder scans it in the background
   (never downloading cloud-only files). Removing a folder removes its library records, never the PDFs.</p>
@@ -25,13 +26,13 @@
 <h2>Add a folder</h2>
 <form class="watched-add" method="post" action="/watched/add"
       hx-post="/watched/add" hx-target="#watched-list" hx-swap="innerHTML" hx-sync="this:drop">
-  <label>Folder, relative to the OneDrive root:
-    <input type="text" name="folder" size="40" placeholder="e.g. magnetic or Papers/2024" autocomplete="off" required></label>
+  <div id="watched-field">{% include "_watched_field.html" %}</div>
+  <button type="button" hx-post="/watched/pick" hx-target="#watched-field" hx-swap="innerHTML">Browse&hellip;</button>
   <button type="submit">Add and scan</button>
 </form>
-<div id="watched-browse" class="browse">
-  <button type="button" hx-get="/watched/browse?path=." hx-target="#watched-browse" hx-swap="innerHTML">Browse folders</button>
-</div>
+<p class="note">Browse opens a window to choose a folder. You can also type a path, relative to the OneDrive root.</p>
+{#- Filled only where the system has no folder window: the folder list of GET /watched/browse. -#}
+<div id="watched-browse" class="browse"></div>
 
 <h2>Watch list</h2>
 <div id="watched-list">{% include "_watched_list.html" %}</div>

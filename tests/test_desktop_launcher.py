@@ -339,12 +339,14 @@ def test_startup_order_is_guard_config_server_watcher_window(fakes: Fakes) -> No
     assert fakes.index("window.create") < fakes.index("server.wait_ready")
     assert fakes.acquired == [fakes.data_dir]
     assert fakes.factory_args["config_path"] == fakes.data_dir / "config.local.toml"
+    contact = fakes.factory_args["server"][2]
+    assert contact.address == "t@example.org"
     assert fakes.factory_args["server"] == (
-        fakes.config.db_path, fakes.config.onedrive_root, "t@example.org",
+        fakes.config.db_path, fakes.config.onedrive_root, contact,
         fakes.data_dir / "config.local.toml")
     assert fakes.factory_args["watcher"] == (
         (fakes.config.db_path, fakes.config.onedrive_root, ["Papers"]),
-        {"mailto": "t@example.org", "config_path": fakes.data_dir / "config.local.toml"})
+        {"mailto": contact, "config_path": fakes.data_dir / "config.local.toml"})
     assert gui.storage_path == fakes.data_dir / "webview-profile"
 
 
@@ -412,6 +414,44 @@ def test_close_hides_and_keeps_everything_running(fakes: Fakes) -> None:
                   "window.destroy"):
         assert entry not in after_close
     assert seen["log_after_open"][-1] == "window.show"
+
+
+class DockGui(FakeGui):
+    """A GUI with the macOS Dock hook (``PywebviewGui.on_dock_reopen``)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.dock_reopen: Callable[[], None] | None = None
+
+    def on_dock_reopen(self, callback: Callable[[], None]) -> None:
+        self.log.append("dock.install")
+        self.dock_reopen = callback
+
+
+def test_dock_click_shows_the_hidden_window(fakes: Fakes) -> None:
+    seen: dict[str, Any] = {}
+
+    def script(g: FakeGui) -> None:
+        assert isinstance(g, DockGui) and g.dock_reopen is not None and g.on_closing is not None
+        g.on_closing()  # hidden, still running
+        g.dock_reopen()
+        seen["log_after_click"] = list(fakes.log)
+        quit_via_tray(g)
+
+    assert fakes.run(DockGui(fakes.log, script=script), close_action="hide") == 0
+    assert_in_order(fakes.log, "dock.install", "tray.start", "gui.run")
+    assert seen["log_after_click"][-2:] == ["window.hide", "window.show"]
+
+
+def test_dock_click_while_quitting_does_nothing(fakes: Fakes) -> None:
+    def script(g: FakeGui) -> None:
+        assert isinstance(g, DockGui) and g.dock_reopen is not None
+        quit_via_tray(g)
+        assert g.destroyed.wait(WAIT)
+        g.dock_reopen()
+
+    fakes.run(DockGui(fakes.log, script=script))
+    assert "window.show" not in fakes.log
 
 
 def test_close_action_quit_runs_the_quit_sequence(fakes: Fakes) -> None:
@@ -1034,11 +1074,15 @@ def test_uvicorn_logging_works_with_the_replaced_streams(
 # -- the sub-command -----------------------------------------------------------------------------------------
 
 
+# Minimising goes to the Dock by default on macOS, to the tray elsewhere.
+DEFAULT_MINIMIZE = "taskbar" if sys.platform == "darwin" else "tray"
+
+
 def test_desktop_parser_defaults_and_options() -> None:
     args = build_parser().parse_args(["desktop"])
     assert (args.command, args.close_action, args.no_window, args.data_dir) == (
         "desktop", "quit", False, None)
-    assert args.minimize_action == "tray"
+    assert args.minimize_action == DEFAULT_MINIMIZE
     assert build_parser().parse_args(["desktop", "--minimize-action", "taskbar"]).minimize_action == "taskbar"
     args = build_parser().parse_args(
         ["desktop", "--data-dir", "D:/x", "--no-window", "--close-action", "hide"])
@@ -1069,7 +1113,7 @@ def test_cmd_desktop_resolves_data_dir_and_streams(
     args = build_parser().parse_args(["desktop", "--data-dir", str(tmp_path), "--close-action", "hide"])
     assert desktop.cmd_desktop(args) == 0
     assert calls == [("streams", tmp_path), (tmp_path, {
-        "no_window": False, "close_action": "hide", "minimize_action": "tray"})]
+        "no_window": False, "close_action": "hide", "minimize_action": DEFAULT_MINIMIZE})]
 
 
 def test_other_subcommands_are_unchanged() -> None:
@@ -1175,7 +1219,9 @@ def test_pywebview_gui_run_uses_edgechromium_and_a_persistent_profile(tmp_path: 
     assert profile.is_dir()
 
 
-def test_pywebview_gui_tray_menu_and_detached_start() -> None:
+def test_pywebview_gui_tray_menu_and_detached_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The pystray tray of Windows and Linux; the macOS menu-bar icon is in test_macos.py.
+    monkeypatch.setattr(sys, "platform", "win32")
     ps = fake_pystray()
     gui = PywebviewGui(webview_module=fake_webview(), pystray_module=ps)
     state = {"paused": False}

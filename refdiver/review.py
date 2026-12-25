@@ -49,7 +49,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from refdiver import db
+from refdiver import arxiv, db
+from refdiver.contact import Contact
 from refdiver.crossref import CrossrefClient, CrossrefError, normalize_doi
 from refdiver.pipeline import DoiLookup, matched_fields
 
@@ -429,15 +430,16 @@ def _cached_page_meta(conn: sqlite3.Connection, url: str) -> dict[str, Any] | No
 
 def _crossref_candidate(lookup: DoiLookup, doi: str, *, refresh: bool = False) -> Candidate:
     # ``refresh``: ask Crossref again (``lookup_doi_fresh``) where the lookup offers it.
+    service = "DataCite" if arxiv.is_arxiv_doi(doi) else "Crossref"
     fetch = (getattr(lookup, "lookup_doi_fresh", None) if refresh else None) or lookup.lookup_doi
     try:
         meta = fetch(doi)
     except ValueError as exc:
         raise ReviewError(str(exc)) from exc
     except CrossrefError as exc:
-        raise ReviewError(f"Crossref could not be reached, try again later: {exc}", 502) from exc
+        raise ReviewError(f"{service} could not be reached, try again later: {exc}", 502) from exc
     if meta is None:
-        raise ReviewError(f"Crossref does not know the DOI {doi}.", 404)
+        raise ReviewError(f"{service} does not know the DOI {doi}.", 404)
     return Candidate("crossref", meta, meta.get("doi") or doi)
 
 
@@ -445,7 +447,7 @@ def find_candidate(
     conn: sqlite3.Connection, text: str, lookup: DoiLookup, fetch: PageFetcher,
     *, refresh: bool = False,
 ) -> Candidate:
-    """Resolve what the user typed (a DOI, a ``doi.org`` URL or a publisher URL).
+    """Resolve what the user typed (a DOI, a ``doi.org`` URL, an arXiv id or a publisher URL).
 
     ``refresh`` bypasses the cached Crossref record (the panel's re-fetch).
 
@@ -460,7 +462,7 @@ def find_candidate(
     try:
         doi: str | None = normalize_doi(text)
     except ValueError:
-        doi = None
+        doi = arxiv.parse_reference(text)  # "arXiv:1706.03762" or an arxiv.org URL
     if doi is not None:
         return _crossref_candidate(lookup, doi, refresh=refresh)
     if not _SCHEME_RE.match(text):
@@ -649,23 +651,17 @@ def _candidate_view(candidate: Candidate) -> dict[str, Any]:
 
 
 def resolve_lookup_factory(
-    mailto: str | None, lookup_factory: LookupFactory | None = None
+    mailto: str | Contact | None, lookup_factory: LookupFactory | None = None
 ) -> LookupFactory | None:
-    """``lookup_factory``, else a Crossref client per call from ``mailto``, else None."""
-    if lookup_factory is None and mailto and "@" in mailto:
+    """``lookup_factory``, else a Crossref client per call (``""``: no contact address), else None."""
+    if lookup_factory is None and mailto is not None:
         return lambda conn: CrossrefClient(conn, mailto)
     return lookup_factory
 
 
-def resolve_page_fetcher(mailto: str | None, page_fetcher: PageFetcher | None = None) -> PageFetcher:
-    """``page_fetcher``, else ``fetch_page`` with a User-Agent that names ``mailto``."""
-    user_agent = f"{USER_AGENT_PRODUCT} (mailto:{mailto})" if mailto else USER_AGENT_PRODUCT
-    return page_fetcher or (lambda url: fetch_page(url, user_agent=user_agent))
-
-
 def make_router(
     db_path: str | Path,
-    mailto: str | None = None,
+    mailto: str | Contact | None = None,
     *,
     lookup_factory: LookupFactory | None = None,
     page_fetcher: PageFetcher | None = None,
@@ -681,11 +677,11 @@ def make_router(
     templates.env.autoescape = True
 
     factory = resolve_lookup_factory(mailto, lookup_factory)
-    fetch = resolve_page_fetcher(mailto, page_fetcher)
+    fetch = page_fetcher or fetch_page  # never names the contact address (Crossref only)
 
     def lookup_for(conn: sqlite3.Connection) -> contextlib.AbstractContextManager[DoiLookup]:
         if factory is None:
-            raise ReviewError("DOI lookups need a mailto address in the config.", 503)
+            raise ReviewError("DOI lookups are not available on this server.", 503)
         return factory(conn)
 
     def page(request: Request, status: int = 200, **ctx: Any) -> HTMLResponse:

@@ -43,6 +43,13 @@ def test_missing_key_raises(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_mailto_is_optional(tmp_path: Path) -> None:
+    text = _valid(tmp_path)
+    assert load_config(_write(tmp_path, text.replace('mailto = "user@example.com"\n', ""))).mailto == ""
+    with pytest.raises(ConfigError, match="mailto"):
+        load_config(_write(tmp_path, text.replace('"user@example.com"', "5")))
+
+
 def test_wrong_type_raises(tmp_path: Path) -> None:
     path = _write(
         tmp_path,

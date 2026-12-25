@@ -137,6 +137,25 @@ def _recycle_windows(path: str) -> None:
 
 
 def _recycle_macos(path: str) -> None:
+    """Move to the Trash with ``NSFileManager`` (pyobjc, installed with pywebview on macOS).
+
+    It needs no permission; asking Finder (the fallback when pyobjc is missing) is an
+    Apple Event, which a packaged app may only send after the user allows it.
+    """
+    try:
+        from Foundation import NSURL, NSFileManager  # type: ignore[import-not-found]
+    except ImportError:
+        _recycle_macos_finder(path)
+        return
+    url = NSURL.fileURLWithPath_(os.path.abspath(path))
+    ok, _, error = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
+        url, None, None)
+    if not ok:
+        reason = error.localizedDescription() if error is not None else "no reason given"
+        raise TrashError(f"macOS could not move the file to the Trash: {reason}")
+
+
+def _recycle_macos_finder(path: str) -> None:
     script = (
         'on run argv\n'
         'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)\n'

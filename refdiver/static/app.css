@@ -132,7 +132,11 @@ button.linklike:focus-visible { outline: 2px solid #5b7fc7; outline-offset: 1px;
 /* ===== Watched folders page (light theme only) ===== */
 .watched-table { width: auto; min-width: 30rem; }
 .watched-table td:nth-child(2), .watched-table td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.watched-add { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem; }
 .watched-add input[type=text] { max-width: 100%; }
+.watched-add .error { margin: .3rem 0 0; overflow-wrap: anywhere; }
+.contact-ask { border: 1px solid #ccd; border-radius: .4rem; background: #fafbfe; padding: .6rem .9rem; margin: .8rem 0; max-width: 60rem; }
+.contact-ask p { margin: 0 0 .5rem; }
 .browse { margin: .5rem 0; }
 .browse-list { margin: .3rem 0; padding-left: 1.2rem; }
 .browse-list li { margin: .15rem 0; }

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from refdiver import db
+from refdiver.contact import Contact
 from refdiver.crossref import CrossrefClient
 from refdiver.pipeline import PipelineResult, format_summary, run_pipeline
 
@@ -47,14 +48,14 @@ MAX_ERROR_CHARS = 500
 # runner(conn, root, folders, client, *, hydrate, on_file) -> PipelineResult
 Runner = Callable[..., PipelineResult]
 # client_factory(conn, mailto) -> a lookup object; ``close()`` is called if it has one
-ClientFactory = Callable[[sqlite3.Connection, str], Any]
+ClientFactory = Callable[[sqlite3.Connection, "str | Contact"], Any]
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _default_client_factory(conn: sqlite3.Connection, mailto: str) -> CrossrefClient:
+def _default_client_factory(conn: sqlite3.Connection, mailto: str | Contact) -> CrossrefClient:
     return CrossrefClient(conn, mailto)
 
 
@@ -86,7 +87,7 @@ class ScanManager:
         self,
         db_path: str | Path,
         root: str | Path,
-        mailto: str,
+        mailto: str | Contact,
         *,
         runner: Runner | None = None,
         client_factory: ClientFactory | None = None,

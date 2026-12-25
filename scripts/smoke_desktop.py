@@ -81,7 +81,6 @@ def write_config(data: Path, tree: Path, folders: list[str]) -> None:
     items = ", ".join(f'"{f}"' for f in folders)
     (data / "config.local.toml").write_text(
         f'onedrive_root = "{tree.as_posix()}"\n'
-        'mailto = "smoke@example.invalid"\n'
         f'watched_folders = [{items}]\n',
         encoding="utf-8",
     )

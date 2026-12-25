@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
 
-from refdiver import pdfio
+from refdiver import arxiv, pdfio
 from refdiver.pdfio import ExtractError  # noqa: F401  (re-exported: defined in pdfio)
 from refdiver.titleguess import guess_titles
 
@@ -66,6 +66,7 @@ _ELSEVIER_ISBN_PREFIXES = {
 # Embedded titles that are tool artefacts rather than real titles.
 _JUNK_TITLE_RE = re.compile(
     r"^(untitled|microsoft word\s*-.*|.*\.(docx?|tex|pdf|indd|pptx?|rtf)"
+    r"|arxiv\s*:.*"  # the margin stamp, taken for the title by the PDF producer
     r"|pii\s*:?\s*[sb]?\d{4}-?\d{3}[\dx].*|pii\s*:?\s*b97[89]-.*)$",
     re.IGNORECASE,
 )
@@ -197,7 +198,9 @@ def extract_pdf(path: str | Path) -> ExtractionResult:
     Candidate order: DOIs in embedded metadata first (page 0), then page 1,
     then page 2; within a page, labeled DOIs ("doi:", doi.org URLs) before
     unlabeled ones, then in reading order, then DOIs derived from Elsevier
-    PIIs. Only the first ``DOI_PAGES`` pages are read.
+    PIIs. The DOI for page 1's arXiv stamp comes right after page 1's labeled
+    DOIs, so the published version, if the page names one, is tried first. Only the
+    first ``DOI_PAGES`` pages are read.
 
     Raises ExtractError if the file cannot be opened or needs a password.
     """
@@ -207,6 +210,7 @@ def extract_pdf(path: str | Path) -> ExtractionResult:
         seen: set[str] = set()
 
         def add(doi: str, page: int, labeled: bool) -> None:
+            doi = arxiv.canonical_doi(doi)
             if doi not in seen:
                 seen.add(doi)
                 candidates.append(DoiCandidate(doi, page, labeled))
@@ -225,9 +229,16 @@ def extract_pdf(path: str | Path) -> ExtractionResult:
             page_texts.append(text)
             has_text = has_text or bool(text.strip())
             page_hits = find_dois(text)
-            # Stable sort: labeled first, reading order preserved within groups.
-            for doi, labeled in sorted(page_hits, key=lambda hit: not hit[1]):
-                add(doi, index + 1, labeled)
+            # Labeled first, reading order preserved within groups.
+            for doi, labeled in page_hits:
+                if labeled:
+                    add(doi, index + 1, True)
+            if index == 0:
+                for doi in arxiv.find_stamp_dois(text):
+                    add(doi, 1, True)
+            for doi, labeled in page_hits:
+                if not labeled:
+                    add(doi, index + 1, False)
             for doi in find_pii_dois(text):
                 add(doi, index + 1, False)
 

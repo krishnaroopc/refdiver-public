@@ -41,6 +41,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import escape
 
 from refdiver import db, extract, review
+from refdiver.contact import Contact
 from refdiver.panel_ui import DEFAULT_STYLE, panel_context
 from refdiver.pipeline import DoiLookup, matched_fields
 
@@ -282,7 +283,7 @@ def build_preview(item: dict[str, Any], candidate: review.Candidate) -> list[Pre
 def make_router(
     db_path: str | Path,
     onedrive_root: str | Path | None = None,
-    mailto: str | None = None,
+    mailto: str | Contact | None = None,
     *,
     lookup_factory: review.LookupFactory | None = None,
     page_fetcher: review.PageFetcher | None = None,
@@ -298,11 +299,11 @@ def make_router(
     templates.env.autoescape = True
     has_root = onedrive_root is not None
     factory = review.resolve_lookup_factory(mailto, lookup_factory)
-    fetch = review.resolve_page_fetcher(mailto, page_fetcher)
+    fetch = page_fetcher or review.fetch_page
 
     def lookup_for(conn: sqlite3.Connection) -> contextlib.AbstractContextManager[DoiLookup]:
         if factory is None:
-            raise review.ReviewError("DOI lookups need a mailto address in the config.", 503)
+            raise review.ReviewError("DOI lookups are not available on this server.", 503)
         return factory(conn)
 
     def respond(request: Request, conn: sqlite3.Connection, item_id: int, style: str, *,

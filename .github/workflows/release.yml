@@ -5,8 +5,9 @@ name: release
 # pull request, not on a schedule and not by hand. The draft stays invisible until the
 # maintainer reviews and publishes it on the Releases page.
 #
-# No signing or notarisation. Windows also gets a per-user setup.exe (Inno Setup). The macOS app is unsigned: the first start needs a
-# confirmation in System Settings > Privacy & Security. The only credential used is the
+# No signing or notarisation. Windows also gets a per-user setup.exe (Inno Setup) and macOS a
+# disk image (.dmg). The macOS app is ad-hoc signed only: the first start needs a confirmation in
+# System Settings > Privacy & Security. The only credential used is the
 # GITHUB_TOKEN that GitHub gives every run; only the last job may write to the repository.
 
 on:
@@ -153,6 +154,21 @@ jobs:
           ./build_installer.ps1
           Get-ChildItem dist/installer
 
+      # Disk image with the app and a link to /Applications (build_dmg.sh uses hdiutil).
+      - name: Build the disk image (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash build_dmg.sh
+
+      - name: Keep the disk image for the release job
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/installer/refdiver-*-macos-*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Collect the files for the archive
         shell: bash
         env:
@@ -205,7 +221,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download the zip files and the Windows installer
+      - name: Download the zip files, the Windows installer and the macOS disk image
         uses: actions/download-artifact@v4
         with:
           path: zips
@@ -220,8 +236,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ls -l zips
-          gh release create "$TAG" zips/*.zip zips/*-setup.exe \
+          gh release create "$TAG" zips/*.zip zips/*-setup.exe zips/*.dmg \
             --draft \
             --verify-tag \
             --title "$TAG" \
-            --notes "Packaged desktop app for Windows, Linux and macOS (Apple silicon). Unzip and start the app inside, or on Windows run the setup.exe (per-user install). The macOS app is unsigned: on first start, confirm it in System Settings > Privacy & Security. Each zip includes LICENSE and THIRD_PARTY_NOTICES.md."
+            --notes "Packaged desktop app for Windows, Linux and macOS (Apple silicon). Unzip and start the app inside, on Windows run the setup.exe (per-user install), or on macOS open the .dmg and drag refdiver to Applications. The macOS app is not notarised: on first start, choose Open Anyway in System Settings > Privacy & Security. Each zip includes LICENSE and THIRD_PARTY_NOTICES.md."

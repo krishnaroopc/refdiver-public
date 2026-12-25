@@ -82,6 +82,7 @@ from typing import Any
 from watchdog.observers import Observer
 
 from refdiver import db, filelock, rename, scan, watchcfg
+from refdiver.contact import Contact
 from refdiver.pipeline import DoiLookup, PipelineResult, run_pipeline
 from refdiver.watcher import (
     DEFAULT_DEBOUNCE,
@@ -277,7 +278,7 @@ class WatchController:
         root: str | Path,
         folders: Iterable[str | Path],
         *,
-        mailto: str | None = None,
+        mailto: str | Contact | None = None,
         lookup_factory: LookupFactory | None = None,
         debounce: float = DEFAULT_DEBOUNCE,
         max_wait: float = DEFAULT_MAX_WAIT,
@@ -291,8 +292,8 @@ class WatchController:
         if str(db_path) == ":memory:":
             raise ValueError("The watcher needs a database file (the worker opens its own connection)")
         if lookup_factory is None:
-            if not mailto:
-                raise ValueError("Give mailto (for the Crossref client) or a lookup_factory")
+            if mailto is None:
+                raise ValueError("Give mailto (may be empty) or a lookup_factory")
             lookup_factory = _crossref_factory(mailto)
         self.db_path = Path(db_path)
         self.root = Path(root)
@@ -603,7 +604,7 @@ class WatchController:
             watcher.on_result(label, result)
 
 
-def _crossref_factory(mailto: str) -> LookupFactory:
+def _crossref_factory(mailto: str | Contact) -> LookupFactory:
     def make(conn: sqlite3.Connection) -> DoiLookup:
         from refdiver.crossref import CrossrefClient
 

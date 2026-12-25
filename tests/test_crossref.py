@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from refdiver import crossref, db
+from refdiver.contact import Contact
 from refdiver.crossref import (
     CrossrefClient,
     CrossrefError,
@@ -20,6 +21,7 @@ from refdiver.crossref import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
+LECUN_DOI = "10.1038/nature14539"
 LECUN = FIXTURES / "crossref_10_1038_nature14539.json"
 PBE = FIXTURES / "crossref_10_1103_PhysRevLett_77_3865.json"
 NOT_FOUND = FIXTURES / "crossref_not_found.txt"
@@ -117,11 +119,87 @@ def test_invalid_doi_makes_no_request(make_env) -> None:
     assert env.fake.requests == []
 
 
-def test_requires_mailto() -> None:
-    conn = db.open_db(":memory:")
-    with pytest.raises(ValueError):
-        CrossrefClient(conn, "")
-    conn.close()
+def anonymous(env: Env, config_path: Path | None = Path("x.toml"), **kwargs) -> Contact:
+    """Give ``env`` a client without a contact address; returns its ``Contact``."""
+    contact = Contact("", config_path)
+    env.crossref = CrossrefClient(env.conn, contact, client=env.http, sleep=env.sleeps.append,
+                                  clock=lambda: 0.0, **kwargs)
+    return contact
+
+
+def test_works_without_a_contact_address(make_env) -> None:
+    env = make_env(ok(LECUN), status(404))
+    contact = anonymous(env)
+    assert env.crossref.lookup_doi(LECUN_DOI)["doi"] == LECUN_DOI
+    assert env.crossref.lookup_doi("10.1234/none") is None
+    assert [r.headers["User-Agent"] for r in env.fake.requests] == ["refdiver/0.1"] * 2
+    assert env.sleeps == [0.25] and contact.wanted is False
+
+
+def test_anonymous_title_searches_are_spaced_a_second_apart(make_env) -> None:
+    body = {"message": {"items": []}}
+    env = make_env(httpx.Response(200, json=body), httpx.Response(200, json=body))
+    anonymous(env)
+    env.crossref.search_title("one")
+    env.crossref.search_title("two")
+    assert env.sleeps == [1.1]
+
+
+def test_address_is_wanted_only_after_every_retry_was_rate_limited(make_env) -> None:
+    env = make_env(status(429), ok(LECUN), status(429), status(429), ok(LECUN))
+    contact = anonymous(env, max_retries=1)
+    env.crossref.lookup_doi(LECUN_DOI)  # a 429, then an answer: nothing to ask for
+    assert contact.wanted is False
+    with pytest.raises(CrossrefError, match="mailto") as info:
+        env.crossref.lookup_doi_fresh(LECUN_DOI)
+    assert info.value.transient and contact.wanted is True
+    env.crossref.lookup_doi_fresh(LECUN_DOI)  # Crossref answers again: stop asking
+    assert contact.wanted is False
+
+
+def test_anonymous_block_is_transient_and_wants_an_address(make_env) -> None:
+    env = make_env(status(403))
+    contact = anonymous(env)
+    with pytest.raises(CrossrefError, match="403") as info:
+        env.crossref.lookup_doi(LECUN_DOI)
+    assert info.value.transient and contact.wanted is True and env.sleeps == []
+
+
+@pytest.mark.parametrize("answers", [
+    [status(500)] * 2, [httpx.ConnectError("down")] * 2, [status(429), status(503)], [status(400)]])
+def test_other_failures_never_want_an_address(make_env, answers) -> None:
+    env = make_env(*answers)
+    contact = anonymous(env, max_retries=1)
+    with pytest.raises(CrossrefError) as info:
+        env.crossref.lookup_doi(LECUN_DOI)
+    assert contact.wanted is False and "mailto" not in str(info.value)
+
+
+def test_datacite_limits_do_not_want_an_address(make_env) -> None:
+    env = make_env(status(429))
+    contact = anonymous(env, max_retries=0)
+    with pytest.raises(CrossrefError):
+        env.crossref.lookup_doi("10.48550/arXiv.1706.03762")
+    assert contact.wanted is False
+
+
+def test_rate_limit_with_an_address_asks_for_nothing(make_env) -> None:
+    env = make_env(status(429), max_retries=0)
+    with pytest.raises(CrossrefError) as info:
+        env.crossref.lookup_doi(LECUN_DOI)
+    assert "mailto" not in str(info.value)
+
+
+def test_saved_address_is_used_by_a_client_that_already_exists(make_env, tmp_path: Path) -> None:
+    config = tmp_path / "config.local.toml"
+    config.write_text(f"onedrive_root = '{tmp_path}'\nwatched_folders = []\n", encoding="utf-8")
+    env = make_env(ok(LECUN), ok(LECUN))
+    contact = anonymous(env, config)
+    env.crossref.lookup_doi(LECUN_DOI)
+    contact.save(MAILTO)
+    env.crossref.lookup_doi_fresh(LECUN_DOI)
+    assert [r.headers["User-Agent"] for r in env.fake.requests] == [
+        "refdiver/0.1", f"refdiver/0.1 (mailto:{MAILTO})"]
 
 
 # --- successful lookup and normalisation -----------------------------------

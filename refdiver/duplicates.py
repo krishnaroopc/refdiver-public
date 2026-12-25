@@ -2,7 +2,7 @@
 
 Detection (``find_clusters``) reads only the database; it opens no file and
 computes no hash (the hash tier compares hashes the scan already stored, so
-cloud-only files are never hydrated). Four tiers, plus files that
+cloud-only files are never hydrated). Five tiers, plus files that
 belong to the same library item:
 
 1. ``doi``: the same normalised DOI.
@@ -12,6 +12,10 @@ belong to the same library item:
 3. ``hash``: the same stored sha256 of the file content.
 4. ``fuzzy``: ``difflib`` similarity of the normalised titles of at least
    ``FUZZY_THRESHOLD`` (conservative).
+5. ``suggested_doi``: an item without a DOI whose *suggested* DOI is the DOI (or
+   the suggestion) of another item. A second, not byte-identical copy of a paper
+   is stored that way. Always ``low``: the suggestion is unconfirmed. Not used
+   between supporting information and an article (it names its article's DOI).
 
 Every link has a confidence. ``high``: identical bytes, the same DOI or the
 same title and year. ``medium``: a fuzzy title match with the same year and
@@ -88,7 +92,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from refdiver import db, recycle, rename, scan
+from refdiver import arxiv, db, recycle, rename, scan
 from refdiver.crossref import normalize_doi
 from refdiver.rename import ApplyResult
 
@@ -97,12 +101,14 @@ TIER_TITLE_YEAR = "title_year"
 TIER_HASH = "hash"
 TIER_FUZZY = "fuzzy"
 TIER_SAME_ITEM = "same_item"
+TIER_SUGGESTED = "suggested_doi"
 TIER_LABELS = {
     TIER_DOI: "same DOI",
     TIER_TITLE_YEAR: "same title and year",
     TIER_HASH: "identical file content",
     TIER_FUZZY: "similar title",
     TIER_SAME_ITEM: "same library item",
+    TIER_SUGGESTED: "same suggested DOI",
 }
 
 HIGH, MEDIUM, LOW = "high", "medium", "low"
@@ -220,7 +226,7 @@ def doi_key(doi: str | None) -> str | None:
     if not doi or not doi.strip():
         return None
     try:
-        return normalize_doi(doi)
+        return arxiv.canonical_doi(normalize_doi(doi))
     except ValueError:  # odd DOI: compare it as text all the same
         text = _DOI_PREFIX_RE.sub("", doi.strip()).strip().lower()
         return text or None
@@ -261,6 +267,7 @@ class Member:
     title: str | None = None
     year: int | None = None
     doi: str | None = None
+    suggested_doi: str | None = None
     journal: str | None = None
     status: str | None = None
     authors: list[str] = field(default_factory=list)
@@ -329,7 +336,7 @@ def cluster_id(file_ids: Iterable[int]) -> str:
 def _load_members(conn: sqlite3.Connection) -> list[Member]:
     rows = conn.execute(
         "SELECT f.id, f.rel_path, f.size, f.mtime_ns, f.content_hash, f.cloud_only, "
-        "f.item_id, i.title, i.year, i.doi, i.journal, i.status "
+        "f.item_id, i.title, i.year, i.doi, i.suggested_doi, i.journal, i.status "
         "FROM files f LEFT JOIN items i ON i.id = f.item_id ORDER BY f.id"
     ).fetchall()
     return [
@@ -337,7 +344,7 @@ def _load_members(conn: sqlite3.Connection) -> list[Member]:
             file_id=r["id"], rel_path=r["rel_path"], size=r["size"], mtime_ns=r["mtime_ns"],
             content_hash=r["content_hash"], cloud_only=bool(r["cloud_only"]),
             item_id=r["item_id"], title=r["title"], year=r["year"], doi=r["doi"],
-            journal=r["journal"], status=r["status"],
+            suggested_doi=r["suggested_doi"], journal=r["journal"], status=r["status"],
         )
         for r in rows
     ]
@@ -354,6 +361,7 @@ class _Record:
     doi: str | None
     si: bool
     first_author: str | None
+    suggested_doi: str | None = None  # only for an item without a DOI
 
 
 def _first_author(conn: sqlite3.Connection, item_id: int) -> str | None:
@@ -392,6 +400,17 @@ def _item_edges(records: list[_Record]) -> list[Edge]:
                 edges.append(Edge(a.rep, b.rep, TIER_DOI, LOW, f"same DOI {doi}, but {si_note}"))
             else:
                 edges.append(Edge(a.rep, b.rep, TIER_DOI, HIGH, f"same DOI {doi}"))
+
+    by_suggestion: dict[str, list[_Record]] = defaultdict(list)
+    for r in records:
+        if r.suggested_doi:
+            by_suggestion[r.suggested_doi].append(r)
+    for doi, group in by_suggestion.items():
+        for a, b in _pairs(by_doi.get(doi, []) + group):
+            if (a.doi and b.doi) or _si_mismatch(a, b):
+                continue  # linked by DOI above / an SI file names its article's DOI
+            edges.append(Edge(a.rep, b.rep, TIER_SUGGESTED, LOW,
+                              f"same DOI {doi}, but only suggested, not confirmed"))
 
     by_title: dict[tuple[str, int], list[_Record]] = defaultdict(list)
     for r in records:
@@ -571,6 +590,7 @@ def find_clusters(conn: sqlite3.Connection) -> list[Cluster]:
             rep=rep.file_id, item_id=item_id, title=normalize_title(rep.title), year=rep.year,
             doi=doi_key(rep.doi), si=any(f.si for f in files),
             first_author=authors_cache[item_id],
+            suggested_doi=None if doi_key(rep.doi) else doi_key(rep.suggested_doi),
         ))
     edges.extend(_item_edges(records))
 

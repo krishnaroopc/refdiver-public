@@ -1,6 +1,7 @@
 r"""Build the refdiver icons from ``logos/refdiver.svg`` (run by hand; outputs are committed).
 
-Usage: ``.venv\Scripts\python.exe packaging\make_icon.py``
+Usage: ``.venv\Scripts\python.exe packaging\make_icon.py [--icns-only]``
+(``--icns-only`` writes just the macOS icon and leaves the other files alone.)
 
 Needs ImageMagick (``magick``) on PATH to rasterise the SVG once; Pillow does the rest.
 The SVG is an A4 page with the "R" in the middle, so the page is trimmed to the glyph
@@ -8,6 +9,7 @@ and centred on a transparent square with a small margin.
 
 Outputs (all transparent PNG unless noted):
   packaging/refdiver.ico          multi-size .ico: exe, desktop and Start-menu shortcuts
+  packaging/refdiver.icns         macOS app icon (16 to 1024 px), used by the .app bundle
   packaging/icons/refdiver-N.png  N = 16 24 32 48 64 128 256 512
   refdiver/static/icon.png        64 px, the tray icon (loaded by refdiver/desktop.py)
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -24,6 +27,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SVG = ROOT / "logos" / "refdiver.svg"
 ICO = ROOT / "packaging" / "refdiver.ico"
+ICNS = ROOT / "packaging" / "refdiver.icns"
 PNG_DIR = ROOT / "packaging" / "icons"
 TRAY_PNG = ROOT / "refdiver" / "static" / "icon.png"
 
@@ -62,8 +66,17 @@ def square_master(glyph: Image.Image) -> Image.Image:
     return canvas
 
 
+def write_icns(master: Image.Image) -> None:
+    # Pillow's ICNS writer makes every size from 16 to 1024 px out of the 1024 px master.
+    master.save(ICNS, format="ICNS")
+    print(f"wrote {ICNS} ({ICNS.stat().st_size} bytes)")
+
+
 def main() -> None:
     master = square_master(rasterise())
+    write_icns(master)
+    if "--icns-only" in sys.argv[1:]:
+        return
     PNG_DIR.mkdir(parents=True, exist_ok=True)
     for size in PNG_SIZES:
         master.resize((size, size), Image.Resampling.LANCZOS).save(PNG_DIR / f"refdiver-{size}.png")

@@ -17,7 +17,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from refdiver import about_ui, bibtex, db, duplicates, duplicates_ui, groups_ui, rename_ui
 from refdiver import open_ui, panel_edit_ui, panel_ui, review, watched_ui
-from refdiver import citations
+from refdiver import citations, contact_ui, folderdialog
+from refdiver.contact import Contact, as_contact
 from refdiver.csrf import OriginCheckMiddleware
 from refdiver.scanjob import ScanManager
 
@@ -159,7 +160,7 @@ def decorate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def create_app(
     db_path: str | Path,
     onedrive_root: str | Path | None = None,
-    mailto: str | None = None,
+    mailto: str | Contact | None = None,
     *,
     lookup_factory: review.LookupFactory | None = None,
     page_fetcher: review.PageFetcher | None = None,
@@ -167,6 +168,7 @@ def create_app(
     folder_opener: open_ui.FileOpener | None = None,
     config_path: str | Path | None = None,
     scan_manager: ScanManager | None = None,
+    folder_picker: folderdialog.FolderPicker | None = None,
 ) -> FastAPI:
     """Build the app; each request opens its own connection to ``db_path``.
 
@@ -174,8 +176,9 @@ def create_app(
     ``POST /open`` / ``POST /open-folder`` (tests).
 
     ``onedrive_root`` enables the rename and duplicate-removal routes
-    (removed duplicates go to the Recycle Bin); ``mailto`` (the Crossref User-Agent contact) enables the DOI/URL
-    lookups of the review page.
+    (removed duplicates go to the Recycle Bin); ``mailto`` enables the DOI/URL lookups
+    of the review page and the scans: the optional Crossref contact address (``""`` for
+    none) or a ``Contact`` shared with the watcher. None: no lookups.
 
     ``config_path`` (the ``config.local.toml`` whose ``watched_folders`` the
     ``/watched`` page edits) has NO default here, so a test or a stray
@@ -184,6 +187,8 @@ def create_app(
     real path. ``scan_manager`` runs the background scans of that page; the
     default is a real ``ScanManager`` when ``onedrive_root``, ``mailto`` and a
     database file are known (tests inject one with a fake runner).
+    ``folder_picker`` replaces the system's folder window that the Browse button of
+    that page opens (tests).
     ``lookup_factory`` and ``page_fetcher`` replace the real Crossref client
     and page fetcher (tests). Every POST (or other
     unsafe method) must pass the same-origin check (``csrf``), else 403.
@@ -203,8 +208,10 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=str(PACKAGE_DIR / "static")), name="static")
     db.open_db(db_path).close()  # ensure schema exists
-    if scan_manager is None and onedrive_root is not None and mailto and str(db_path) != ":memory:":
-        scan_manager = ScanManager(db_path, onedrive_root, mailto)
+    contact = None if mailto is None else as_contact(mailto, config_path)
+    if scan_manager is None and onedrive_root is not None and contact is not None \
+            and str(db_path) != ":memory:":
+        scan_manager = ScanManager(db_path, onedrive_root, contact)
 
     def context(q: str, sort: str, desc: bool, group: str, page: int) -> dict[str, Any]:
         try:
@@ -249,18 +256,20 @@ def create_app(
         db_path, onedrive_root, file_opener, folder_opener))
     app.include_router(panel_ui.make_router(db_path, onedrive_root))  # /items/{id}/panel
     app.include_router(panel_edit_ui.make_router(  # /items/{id}/edit, /refetch
-        db_path, onedrive_root, mailto, lookup_factory=lookup_factory, page_fetcher=page_fetcher
+        db_path, onedrive_root, contact, lookup_factory=lookup_factory, page_fetcher=page_fetcher
     ))
     app.include_router(  # /duplicates
         duplicates_ui.make_router(db_path, onedrive_root)
     )
     app.include_router(  # /review (needs-review queue, manual DOI/URL entry)
         review.make_router(
-            db_path, mailto, lookup_factory=lookup_factory, page_fetcher=page_fetcher
+            db_path, contact, lookup_factory=lookup_factory, page_fetcher=page_fetcher
         )
     )
+    app.include_router(contact_ui.make_router(contact))  # /contact (only when Crossref wants one)
     app.include_router(  # /watched (watch list editor, background scans, folder removal)
-        watched_ui.make_router(db_path, onedrive_root, config_path, scan_manager)
+        watched_ui.make_router(db_path, onedrive_root, config_path, scan_manager,
+                               folder_picker)
     )
     return app
 

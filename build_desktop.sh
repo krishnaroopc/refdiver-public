@@ -151,6 +151,12 @@ if [ "$system" = "Darwin" ] && [ ! -d "$app" ]; then
     echo "build_desktop.sh: build finished but $app is missing." >&2
     exit 1
 fi
+if [ "$system" = "Darwin" ] && ! codesign --verify --deep --strict "$app" 2> /dev/null; then
+    # Apple silicon runs only signed code; an invalid signature reads as a "damaged" app.
+    echo "build_desktop.sh: re-signing $app ad hoc (its signature did not verify)"
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+fi
 size="$(du -sk "$out" | cut -f1)"
 echo "Built $out/$binary ($((size / 1024)) MB in $out)"
 if [ "$system" = "Darwin" ]; then

@@ -18,6 +18,8 @@ from refdiver import desktop
 from refdiver.desktop import PywebviewGui
 
 NON_WINDOWS = ["linux", "darwin"]
+# macOS dialogs are native alerts (tests/test_macos.py); these window-dialog fallbacks are Linux.
+WINDOW_DIALOG_SYSTEMS = ["linux"]
 
 
 class _Window:
@@ -119,7 +121,7 @@ def test_run_names_edgechromium_on_windows(monkeypatch: pytest.MonkeyPatch, tmp_
     assert wv.started[0][1]["gui"] == "edgechromium"
 
 
-@pytest.mark.parametrize("platform", NON_WINDOWS)
+@pytest.mark.parametrize("platform", WINDOW_DIALOG_SYSTEMS)
 def test_dialogs_without_a_window_fall_back(
     platform: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_windll: None
 ) -> None:
@@ -131,7 +133,7 @@ def test_dialogs_without_a_window_fall_back(
     assert "it broke" in err and "keep going?" in err
 
 
-@pytest.mark.parametrize("platform", NON_WINDOWS)
+@pytest.mark.parametrize("platform", WINDOW_DIALOG_SYSTEMS)
 def test_dialogs_use_the_window_dialog_when_there_is_one(
     platform: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_windll: None
 ) -> None:
@@ -145,7 +147,7 @@ def test_dialogs_use_the_window_dialog_when_there_is_one(
     assert "wait?" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("platform", NON_WINDOWS)
+@pytest.mark.parametrize("platform", WINDOW_DIALOG_SYSTEMS)
 def test_a_failing_window_dialog_does_not_raise(
     platform: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_windll: None
 ) -> None:

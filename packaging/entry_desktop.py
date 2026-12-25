@@ -16,7 +16,13 @@ import sys
 
 
 def _arguments(argv: list[str]) -> list[str]:
-    """``argv`` (without the program name) with ``desktop`` added when no sub-command is given."""
+    """``argv`` (without the program name) with ``desktop`` added when no sub-command is given.
+
+    On macOS, Finder may pass a process serial number (``-psn_0_12345``) to an app
+    it starts; that is not an option of refdiver and is dropped.
+    """
+    if sys.platform == "darwin":
+        argv = [arg for arg in argv if not arg.startswith("-psn_")]
     if argv and not argv[0].startswith("-"):
         return argv
     return ["desktop", *argv]

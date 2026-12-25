@@ -19,6 +19,7 @@ from pathlib import Path
 import uvicorn
 
 from refdiver import db, duplicates
+from refdiver.contact import Contact
 from refdiver.web import DEFAULT_HOST, create_app
 
 
@@ -32,7 +33,7 @@ class DesktopServer:
         self,
         db_path: str | Path,
         onedrive_root: str | Path | None = None,
-        mailto: str | None = None,
+        mailto: str | Contact | None = None,
         config_path: str | Path | None = None,
     ) -> None:
         self._db_path = db_path

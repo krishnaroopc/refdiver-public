@@ -17,6 +17,7 @@
 {% set columns = [("title", "Title", true), ("authors", "Authors", true), ("year", "Year", true), ("journal", "Journal", true), ("folder", "Folder", true), ("doi", "DOI", false), ("status", "Status", true)] %}
 <h1 class="brand"><img src="/static/icon.png" alt="" width="32" height="32">refdiver</h1>
 <p><a href="/rename">Rename files</a> &middot; <a href="/groups">Manage groups</a> &middot; <a href="/review">Needs review</a> &middot; <a href="/duplicates">Duplicates</a> &middot; <a href="/watched">Watched folders</a> &middot; <a href="/about">About</a></p>
+{% with state = "load" %}{% include "_contact.html" %}{% endwith %}
 <div id="toolbar">
 <div class="toolbar-left">
 <select name="group" aria-label="Group filter"

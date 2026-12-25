@@ -1,8 +1,11 @@
 """Crossref lookup: DOI -> normalised metadata dict.
 
 Behaviour:
-- Every request sends ``User-Agent: refdiver/<ver> (mailto:<mailto>)`` so
-  Crossref routes us to its polite pool.
+- A contact address is optional. With one, every Crossref request sends
+  ``User-Agent: refdiver/<ver> (mailto:<address>)`` and gets the higher limits of its
+  polite pool. Without one the requests are anonymous and spaced further apart; if
+  Crossref turns those down, ``Contact.anonymous_refused`` is told, and the web page
+  then asks for an address.
 - Raw response bodies are cached in ``api_cache`` (source ``crossref``, key =
   normalised DOI). A cached hit makes no HTTP call, and a cached record never
   expires (scans and backfills depend on that); ``lookup_doi_fresh`` is the
@@ -13,7 +16,12 @@ Behaviour:
 - 429, 5xx and transport errors are retried with exponential backoff (honouring
   ``Retry-After``) up to ``max_retries`` times, then ``CrossrefError`` is
   raised. Such failures are never cached, so a resumable queue can retry later.
+- 403 means Crossref blocked us: raised at once, and like an outage it is not the
+  file's fault (``transient``).
 - Requests are spaced at least ``min_interval`` seconds apart.
+- arXiv DOIs (``10.48550/arXiv...``) are registered with DataCite and unknown to
+  Crossref, so ``lookup_doi`` asks DataCite for them, with the same caching (source
+  ``datacite``) and retries. The contact address is sent to Crossref only.
 
 The HTTP client, clock and sleep function are injectable for tests.
 """
@@ -32,7 +40,8 @@ from urllib.parse import quote
 
 import httpx
 
-from refdiver import db
+from refdiver import arxiv, db
+from refdiver.contact import Contact, as_contact
 
 SOURCE = "crossref"
 # Title searches are cached under their own source key (no schema change).
@@ -47,11 +56,17 @@ SEARCH_SELECT = ",".join([
     "article-number", "abstract", "URL", "type", "score",
 ])
 API_BASE = "https://api.crossref.org"
+DATACITE_SOURCE = "datacite"
+DATACITE_API_BASE = "https://api.datacite.org"
 USER_AGENT_PRODUCT = "refdiver/0.1"
 
 DEFAULT_MIN_INTERVAL = 0.2  # seconds between requests (well under the polite limit)
+# Without a contact address Crossref allows 5 DOI lookups and 1 search per second.
+ANONYMOUS_LOOKUP_INTERVAL = 0.25
+ANONYMOUS_SEARCH_INTERVAL = 1.1
 DEFAULT_MAX_RETRIES = 4  # retries after the first attempt
 DEFAULT_BACKOFF_BASE = 1.0  # seconds; doubles each retry
+ANONYMOUS_HINT = "; a contact address (mailto in config.local.toml) raises Crossref's limits"
 MAX_BACKOFF = 60.0  # cap for both computed backoff and Retry-After
 DEFAULT_NEGATIVE_TTL = 7 * 24 * 3600.0
 DEFAULT_TIMEOUT = 30.0
@@ -75,7 +90,7 @@ class CrossrefError(Exception):
     """A lookup failed for a reason other than 'DOI not found' (retryable later).
 
     ``transient`` is set when Crossref or the network was unreachable (429,
-    5xx, transport errors after every retry): that says nothing about the
+    5xx, transport errors after every retry) or Crossref blocked us (403): that says nothing about the
     file, so the pipeline does not count it as one of the file's attempts.
     """
 
@@ -251,6 +266,45 @@ def normalize_work(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _datacite_author(creator: dict[str, Any]) -> dict[str, Any]:
+    """A DataCite creator in Crossref's author shape (see ``_normalize_authors``)."""
+    if creator.get("familyName"):
+        return {"family": creator["familyName"], "given": creator.get("givenName")}
+    name = creator.get("name")
+    if creator.get("nameType") != "Organizational" and isinstance(name, str) and "," in name:
+        family, _, given = name.partition(",")
+        return {"family": family, "given": given}
+    return {"name": name}
+
+
+def normalize_datacite(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Convert the ``attributes`` of a DataCite arXiv record to ``normalize_work``'s dict."""
+
+    def dicts(key: str) -> list[dict[str, Any]]:
+        value = attributes.get(key)
+        return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+    titles = dicts("titles")  # a title with a type is a subtitle or a translation
+    title = next((t for t in titles if not t.get("titleType")), titles[0] if titles else {})
+    abstract = next(
+        (d for d in dicts("descriptions") if d.get("descriptionType") == "Abstract"), {}
+    )
+    try:
+        year = int(attributes.get("publicationYear") or 0) or None
+    except (TypeError, ValueError):
+        year = None
+    return normalize_work({
+        "title": [title.get("title")],
+        "author": [_datacite_author(c) for c in dicts("creators")],
+        "issued": {"date-parts": [[year]]},
+        "container-title": ["arXiv"],
+        "DOI": attributes.get("doi"),
+        "abstract": abstract.get("description"),
+        "URL": attributes.get("url"),
+        "type": "posted-content",  # Crossref's type for a preprint
+    })
+
+
 # --------------------------------------------------------------------------
 # Client
 # --------------------------------------------------------------------------
@@ -287,6 +341,7 @@ class CrossrefClient:
     """Cached, rate-limited Crossref DOI lookups.
 
     ``conn`` is an open refdiver database (see ``refdiver.db.open_db``).
+    ``mailto`` is the optional contact address, as text or as a shared ``Contact``.
     ``client`` may be any ``httpx.Client`` (tests pass one built on
     ``httpx.MockTransport``); if omitted one is created and closed by
     ``close()``. ``sleep`` and ``clock`` are injectable so tests do not wait.
@@ -295,7 +350,7 @@ class CrossrefClient:
     def __init__(
         self,
         conn: sqlite3.Connection,
-        mailto: str,
+        mailto: str | Contact = "",
         *,
         client: httpx.Client | None = None,
         min_interval: float = DEFAULT_MIN_INTERVAL,
@@ -305,10 +360,8 @@ class CrossrefClient:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if not mailto or "@" not in mailto:
-            raise ValueError("A mailto address is required for the Crossref User-Agent")
         self._conn = conn
-        self.user_agent = f"{USER_AGENT_PRODUCT} (mailto:{mailto})"
+        self._contact = as_contact(mailto)
         self._owns_client = client is None
         self._client = client if client is not None else httpx.Client(timeout=DEFAULT_TIMEOUT)
         self._min_interval = min_interval
@@ -333,7 +386,9 @@ class CrossrefClient:
     # -- public ------------------------------------------------------------
 
     def lookup_doi(self, doi: str) -> dict[str, Any] | None:
-        """Return normalised metadata for ``doi``, or None if Crossref has no such DOI.
+        """Return normalised metadata for ``doi``, or None if there is no such DOI.
+
+        Asks Crossref, or DataCite for an arXiv DOI (any version suffix is dropped).
 
         Raises InvalidDoiError (a ValueError) for a malformed DOI and
         CrossrefError when the service keeps failing (429/5xx/network) or
@@ -352,31 +407,37 @@ class CrossrefClient:
         return self._lookup(doi, fresh=True)
 
     def _lookup(self, doi: str, *, fresh: bool) -> dict[str, Any] | None:
-        key = normalize_doi(doi)
+        key = arxiv.canonical_doi(normalize_doi(doi))
+        if arxiv.is_arxiv_doi(key):
+            source, service = DATACITE_SOURCE, "DataCite"
+            url = f"{DATACITE_API_BASE}/dois/{quote(key, safe='')}"
+            parse, normalize = self._parse_datacite, normalize_datacite
+        else:
+            source, service = SOURCE, "Crossref"
+            url = f"{API_BASE}/works/{quote(key, safe='/')}"
+            parse, normalize = self._parse_message, normalize_work
 
-        cached = None if fresh else db.cache_get(self._conn, SOURCE, key)
+        cached = None if fresh else db.cache_get(self._conn, source, key)
         if cached is not None:
             if cached["http_status"] == 404:
                 if _age_seconds(cached["fetched_at"]) < self._negative_ttl:
                     return None
             elif cached["http_status"] == 200:
-                message = self._parse_message(cached["response"])
+                message = parse(cached["response"])
                 if message is not None:
-                    return normalize_work(message)
+                    return normalize(message)
                 # Corrupt cache row: fall through and refetch.
 
-        response = self._request(
-            f"{API_BASE}/works/{quote(key, safe='/')}", f"DOI {key}"
-        )
+        response = self._request(url, f"DOI {key}", service=service)
         message = None
         if response.status_code == 200:
-            message = self._parse_message(response.text)
+            message = parse(response.text)
             if message is None:  # do not cache garbage
-                raise CrossrefError(f"Crossref returned an unusable body for DOI {key}")
+                raise CrossrefError(f"{service} returned an unusable body for DOI {key}")
         if not (fresh and response.status_code != 200):
             with self._conn:
-                db.cache_put(self._conn, SOURCE, key, response.text, response.status_code)
-        return normalize_work(message) if message is not None else None
+                db.cache_put(self._conn, source, key, response.text, response.status_code)
+        return normalize(message) if message is not None else None
 
     def search_title(
         self, title: str, author: str | None = None, rows: int = 5
@@ -438,9 +499,19 @@ class CrossrefClient:
         message = data.get("message") if isinstance(data, dict) else None
         return message if isinstance(message, dict) else None
 
-    def _throttle(self) -> None:
+    @staticmethod
+    def _parse_datacite(body: str) -> dict[str, Any] | None:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return None
+        record = data.get("data") if isinstance(data, dict) else None
+        attributes = record.get("attributes") if isinstance(record, dict) else None
+        return attributes if isinstance(attributes, dict) else None
+
+    def _throttle(self, interval: float) -> None:
         if self._last_request is not None:
-            wait = self._min_interval - (self._clock() - self._last_request)
+            wait = interval - (self._clock() - self._last_request)
             if wait > 0:
                 self._sleep(wait)
         self._last_request = self._clock()
@@ -454,29 +525,49 @@ class CrossrefClient:
         return min(delay, MAX_BACKOFF)
 
     def _request(
-        self, url: str, what: str, params: dict[str, str] | None = None
+        self, url: str, what: str, params: dict[str, str] | None = None,
+        service: str = "Crossref",
     ) -> httpx.Response:
         """GET ``url``, retrying 429/5xx/transport errors. Returns a 200 or 404."""
-        headers = {"User-Agent": self.user_agent, "Accept": "application/json"}
         last_problem = ""
+        hint = ""
         for attempt in range(self._max_retries + 1):
-            self._throttle()
+            # The contact address is for Crossref's polite pool; no other service gets it.
+            # Read for each attempt: it may be saved while a scan is running.
+            address = self._contact.address if service == "Crossref" else ""
+            anonymous = service == "Crossref" and not address
+            agent = f"{USER_AGENT_PRODUCT} (mailto:{address})" if address else USER_AGENT_PRODUCT
+            headers = {"User-Agent": agent, "Accept": "application/json"}
+            interval = self._min_interval
+            if anonymous:
+                interval = max(interval, ANONYMOUS_LOOKUP_INTERVAL if params is None
+                               else ANONYMOUS_SEARCH_INTERVAL)
+            self._throttle(interval)
             response: httpx.Response | None = None
             try:
                 response = self._client.get(url, headers=headers, params=params)
             except httpx.TransportError as exc:
                 last_problem = f"{type(exc).__name__}"
+                hint = ""
             else:
                 status = response.status_code
                 if status in (200, 404):
+                    if anonymous:
+                        self._contact.anonymous_worked()
                     return response
+                hint = ANONYMOUS_HINT if anonymous and status in (403, 429) else ""
+                if status == 403 and anonymous:
+                    self._contact.anonymous_refused()
                 if status != 429 and status < 500:
-                    raise CrossrefError(f"Crossref returned HTTP {status} for {what}")
+                    raise CrossrefError(f"{service} returned HTTP {status} for {what}{hint}",
+                                        transient=status == 403)
                 last_problem = f"HTTP {status}"
             if attempt < self._max_retries:
                 self._sleep(self._backoff_delay(attempt, response))
+        if hint:  # the last answer was 429 and the request carried no address
+            self._contact.anonymous_refused()
         raise CrossrefError(
-            f"Crossref lookup for {what} failed after "
-            f"{self._max_retries + 1} attempts (last: {last_problem})",
+            f"{service} lookup for {what} failed after "
+            f"{self._max_retries + 1} attempts (last: {last_problem}){hint}",
             transient=True,
         )
